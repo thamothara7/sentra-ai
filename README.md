@@ -1,6 +1,6 @@
 # SENTRA
 
-Sentra is a proposed financial research desk for Indian company disclosures. A reader should be able to open a sentence in a report, inspect the filing behind it, reproduce its numbers and see what changed after new information arrived.
+Sentra is a financial research workspace under development for Indian company disclosures. Its first runnable Research Desk uses synthetic financial statements. Select a company and as-of date, open its report and follow the revenue finding to the cited table cells and calculation.
 
 ## Start here
 
@@ -9,8 +9,30 @@ Sentra is a proposed financial research desk for Indian company disclosures. A r
 3. View the [Research Desk and ShockLab wireframes](docs/WIREFRAMES.md), [user journeys](docs/UX_FLOWS.md) and [component inventory](docs/COMPONENTS.md).
 4. Use the [phase prompts](docs/CODEX_PLAYBOOK.md) one at a time. Check [implementation status](docs/PROGRESS.md) before starting a phase.
 
-## Setup and disclosures
+## Run the Research Desk
 
-Phases 0 and 1 cover the architecture and product design. Open the wireframe guide in a Markdown viewer to see the desktop and phone concepts. A checkout is sufficient to read the specifications. Backend setup commands, the dependency lock and a reproducible ingestion example belong to the first backend implementation. There is currently no runnable application, deployed endpoint or benchmark score.
+Use Node.js 22.13 or newer and npm. From the repository root, run:
 
-Codex assisted with the research, specifications and prompts. Runtime model providers and financial data connections are pending selection. The product scope is educational research and paper simulation.
+```sh
+cd apps/web
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Next.js. The default report is Company A on 21 May 2026. Activate **View revenue growth evidence** to find the FY25 and FY26 cells, then expand **Cell references** for their identifiers and period ends. Close the inspector to return to the finding.
+
+Try Company B on the same date for a missing citation, or 20 May for a cutoff before either report was observed. The application reads one local, typed fixture provider and displays **DEMO DATA**. It requires no API keys. [Fixture provider](apps/web/lib/fixture-provider.ts)
+
+## Verify the frontend
+
+Run these commands from `apps/web`. The browser suite starts its own production server on loopback port 4176 and saves screenshots under `test-results/`.
+
+```sh
+npm run lint
+npm run typecheck
+npm run build
+npx playwright install chromium --only-shell
+npm run test:e2e
+```
+
+Codex assisted with research, design, implementation and testing. The proposed Python backend, ingestion of permitted filings and model integrations belong to subsequent phases. The project scope is educational research and paper simulation.

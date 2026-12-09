@@ -22,8 +22,24 @@ Design research used a temporary checkout of UI/UX Pro Max at revision `9ea32acb
 
 These checks cover design artifacts. Keyboard behavior, screen reader output, responsive application behavior and usability with readers await the runnable frontend.
 
+## Phase 2 — December 9, 2026
+
+The Research Desk now runs from `apps/web` with Next.js App Router, TypeScript, Tailwind CSS and locally packaged Geist fonts. One typed provider supplies the report, chart, source overview and calculation receipt. The company and cutoff travel in the URL. Eligibility requires both publication and observation by the end of the selected day in India.
+
+The desk starts with the supported revenue finding and an unresolved profitability question. The citation opens a complementary pane on desktop or a modal on smaller screens. Both expose the two cells, period ends, formula, version, publication and observation times, and fixture usage. Company B exercises a missing locator. The sidebar and searchable navigation link only to available sections. Theme selection persists across reloads.
+
+| Verification from apps/web | Result |
+| --- | --- |
+| `npm ci --no-audit --no-fund` | Reinstalled the locked dependencies on Node 26.8.2. npm warns about ESLint 9's support status. The React ESLint plugin currently declares compatibility through ESLint 9. |
+| `npm run lint`, `npm run typecheck`, `npm run build` | Passed, including production compilation and route generation. |
+| `npx playwright install chromium --only-shell` and `npm run test:e2e` | Six tests passed against the production server. Desktop and phone cover keyboard citation inspection, focus restoration, missing-source handling, date eligibility, navigation and persisted themes. The phone test checks Tab and Shift+Tab containment. |
+| axe scans within the browser suite | Zero reported violations in the scanned dark inspector and light report on both viewports. Hands-on screen-reader validation is pending. |
+| Additional Playwright exploration against `npm run start` | Confirmed cell expansion, focus return and no page-level horizontal overflow at widths 1440, 1280, 768, 390 and 320 px. Invalid-date recovery returned to the default report. No uncaught page exceptions during this pass. |
+
+Production captures: [desktop report](screenshots/report-desktop.png), [desktop evidence](screenshots/inspector-desktop.png), [phone report](screenshots/report-phone.png), [phone evidence](screenshots/inspector-phone.png). Browser validation ran through the project's Playwright runner because the interactive REPL's Chromium launch was denied by its host. Data and verification decisions in this phase are synthetic fixtures.
+
 ## Next work
 
-Phase 2 builds the application shell, company and date selection, a fixture-backed report and a keyboard-accessible citation inspector. The first backend milestone spans Phases 3–5 and ends with a research report that cites a genuine permitted filing, reproduces a calculation, shows three competing arguments and a judge's synthesis, and explicitly identifies missing evidence.
+Phase 3 introduces FastAPI, SQLite, typed backend contracts and Atlas import with one genuine permitted document. The first backend milestone spans Phases 3–5 and ends with a research report that cites a genuine permitted filing, reproduces a calculation, shows three competing arguments and a judge's synthesis, and explicitly identifies missing evidence.
 
 Open dependencies include rights for a particular filing and its intended model use, compatible extraction on that filing, access to a model provider, sufficient historical observations for a forecast experiment and the official revised handbook for scoring verification.
