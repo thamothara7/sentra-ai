@@ -254,6 +254,26 @@ CREATE TABLE IF NOT EXISTS research_reports (
     published_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS price_observations (
+    observation_id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    close_price_decimal TEXT NOT NULL,
+    adjusted_close_decimal TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    usage_basis TEXT NOT NULL,
+    attribution TEXT NOT NULL,
+    is_synthetic INTEGER NOT NULL,
+    published_at TEXT NOT NULL,
+    published_at_utc TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    observed_at_utc TEXT NOT NULL,
+    permissions_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(company_id, trade_date, provider)
+);
+
 CREATE INDEX IF NOT EXISTS idx_docs_company ON document_versions(company_id);
 CREATE INDEX IF NOT EXISTS idx_facts_doc ON financial_facts(document_version_id);
 CREATE INDEX IF NOT EXISTS idx_facts_company_metric ON financial_facts(company_id, metric_key);
@@ -262,6 +282,7 @@ CREATE INDEX IF NOT EXISTS idx_shield_company ON shield_decisions(company_id, de
 CREATE INDEX IF NOT EXISTS idx_graph_edges_from ON graph_edges(from_node_id);
 CREATE INDEX IF NOT EXISTS idx_graph_edges_to ON graph_edges(to_node_id);
 CREATE INDEX IF NOT EXISTS idx_run_events_seq ON run_events(run_id, sequence);
+CREATE INDEX IF NOT EXISTS idx_prices_company_date ON price_observations(company_id, trade_date);
 """
 
 

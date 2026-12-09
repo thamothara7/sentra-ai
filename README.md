@@ -35,7 +35,7 @@ npx playwright install chromium --only-shell
 npm run test:e2e
 ```
 
-## Run and verify the Python backend (Atlas, Shield, Lens, Verifier, Council)
+## Run and verify the Python backend (Atlas, Shield, Lens, Verifier, Council, Quant, Forecast, Risk)
 
 Use Python 3.12 and `uv` in `apps/api`:
 

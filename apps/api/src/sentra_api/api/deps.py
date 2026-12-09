@@ -11,11 +11,14 @@ from sentra_api.atlas.service import AtlasImportService
 from sentra_api.config import SentraSettings
 from sentra_api.council.provider import OpenAICompatibleProvider
 from sentra_api.council.service import CouncilService
+from sentra_api.forecast.service import ForecastService
 from sentra_api.lens.service import LensService
+from sentra_api.risk.service import RiskService
 from sentra_api.shield.service import ShieldService
 from sentra_api.storage.blob_store import BlobStore
 from sentra_api.storage.phase4_repo import Phase4Repository
 from sentra_api.storage.phase5_repo import Phase5Repository
+from sentra_api.storage.phase6_repo import Phase6Repository
 from sentra_api.storage.sqlite import SentraRepository
 from sentra_api.verifier.service import VerifierService
 
@@ -26,11 +29,14 @@ class SentraServices:
     repo: SentraRepository
     phase4_repo: Phase4Repository
     phase5_repo: Phase5Repository
+    phase6_repo: Phase6Repository
     blobs: BlobStore
     shield: ShieldService
     lens: LensService
     verifier: VerifierService
     council: CouncilService
+    forecast: ForecastService
+    risk: RiskService
     atlas: AtlasImportService
     fetcher: RemoteSourceFetcher
 
@@ -43,6 +49,7 @@ def build_services(
     repo = SentraRepository(cfg.sqlite_path)
     phase4_repo = Phase4Repository(repo)
     phase5_repo = Phase5Repository(repo)
+    phase6_repo = Phase6Repository(repo)
     blobs = BlobStore(cfg.raw_store_dir)
     shield = ShieldService(repo=repo, phase4_repo=phase4_repo)
     lens = LensService(repo=repo, phase4_repo=phase4_repo)
@@ -63,6 +70,8 @@ def build_services(
         verifier=verifier,
         live_provider=live_model,
     )
+    forecast = ForecastService(phase6_repo=phase6_repo)
+    risk = RiskService(phase6_repo=phase6_repo)
     atlas = AtlasImportService(settings=cfg, repo=repo, blobs=blobs, shield=shield)
     fetcher = RemoteSourceFetcher(settings=cfg, repo=repo, transport=transport)
     return SentraServices(
@@ -70,11 +79,14 @@ def build_services(
         repo=repo,
         phase4_repo=phase4_repo,
         phase5_repo=phase5_repo,
+        phase6_repo=phase6_repo,
         blobs=blobs,
         shield=shield,
         lens=lens,
         verifier=verifier,
         council=council,
+        forecast=forecast,
+        risk=risk,
         atlas=atlas,
         fetcher=fetcher,
     )

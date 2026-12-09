@@ -84,8 +84,23 @@ Implemented Quant growth calculations, Council multi-role synthesis, SQLite chec
 | `apps/api/.venv/bin/mypy --config-file apps/api/pyproject.toml apps/api/src apps/api/tests` | Passed (`Success: no issues found in 55 source files`). |
 | `apps/api/.venv/bin/pytest -c apps/api/pyproject.toml apps/api/tests -v` | 19 passed, adding Phase 5 tests for end-to-end fixture-only Council report generation + idempotency, stop-after-`bull` checkpoint & resume publishing exactly 1 report, insufficient-evidence (`422`) and unconfigured-model (`503`) failure paths, mocked live HTTP model revision loop + `model_processing` permission gate + `<think>`/API-key isolation, HTTP 503 failure, and failure after max 1 revision. |
 
+## Phase 6 — December 9, 2026
+
+Extended `apps/api` with dated price storage, extended Quant numerical receipts, walk-forward calibrated Forecasting, and Paper Portfolio Risk simulations (adding and locking `numpy==2.5.5` in `uv.lock`):
+
+- **Price ingestion & extended Quant (`src/sentra_api/storage/phase6_repo.py`, `src/sentra_api/quant/service.py`)**: Added SQLite `price_observations` with provenance and cutoff filtering (`POST /api/prices/import`, `GET /api/prices`). Extended `POST /api/quant/receipts` to `gross_margin_v1`, `operating_margin_v1`, `net_margin_v1`, `simple_return_v1`, `annualized_volatility_v1` (NumPy sample std `ddof=1`), and `max_drawdown_v1` (`Decimal`), surfacing zero denominators, missing price gaps, and inconsistent period durations explicitly as `unavailable`.
+- **Walk-Forward Forecasting (`src/sentra_api/forecast/service.py`, `POST /api/forecast/evaluate`)**: Pre-defines `ForecastEventSpec` (`event_id`, `horizon_steps`, `threshold_return`, sample thresholds, `abstention_margin`), builds point-in-time trailing features and resolved labels, runs expanding chronological folds with 2x `horizon_steps` purge gaps keeping overlapping outcome windows out of training and calibration, calibrates L2-regularized IRLS logistic regression with disjoint Platt scaling, compares against a historical-frequency baseline, and reports held-out Brier score, coverage, sample size, abstentions, and calibration bins (abstaining cleanly when history is insufficient).
+- **Paper Risk Simulator (`src/sentra_api/risk/service.py`, `POST /api/risk/simulate`)**: Evaluates paper holdings against `max_single_position_pct`, `max_sector_exposure_pct`, `max_gross_exposure_pct`, `min_cash_buffer_pct`, and optional `max_holding_volatility_pct`, and computes deterministic `Decimal` stress scenario P&L labelled `PAPER SIMULATION` while rejecting zero capital denominators (`422`).
+
+| Verification | Observed result |
+| --- | --- |
+| `uv --directory apps/api add "numpy>=2.1.0,<3.0.0"` | Resolved 43 packages and locked/installed `numpy==2.5.5` in `apps/api/uv.lock`. |
+| `apps/api/.venv/bin/ruff check --config apps/api/pyproject.toml apps/api/src apps/api/tests` | Passed (`All checks passed!`). |
+| `apps/api/.venv/bin/mypy --config-file apps/api/pyproject.toml apps/api/src apps/api/tests` | Passed (`Success: no issues found in 63 source files`). |
+| `apps/api/.venv/bin/pytest -c apps/api/pyproject.toml apps/api/tests -v` | 22 passed, adding hand-worked Phase 6 tests for growth/margins/returns/volatility/drawdown, zero denominators, missing price gaps, inconsistent period durations, insufficient-history abstention, chronological purge-gapped folds with disjoint Platt calibration, abstention margin coverage trade-offs, paper position/sector/volatility limit violations, reproducible stress P&L, and zero-capital rejection. |
+
 ## Next work
 
-- **Live external inputs**: Set `SENTRA_SEC_USER_AGENT` with an operator's real contact email for live SEC EDGAR Infosys Form 6-K ingestion, and set `SENTRA_MODEL_BASE_URL` / `SENTRA_MODEL_API_KEY` / `SENTRA_MODEL_NAME` to exercise a live external model run (`provider_mode="live_required"`).
-- **Phase 6 (Quant, Forecast, and Risk)**: Extend numerical receipts to margins, returns, volatility, and drawdown; add historical-frequency and logistic-regression forecasts with chronological splits, horizon gaps, and Brier/calibration evaluation; add paper portfolio limits and stress scenarios.
-- **Remaining phases**: Phase 7 (Vault and ShockLab), Phase 8 (Full-stack integration), Phase 9 (Design and accessibility audit), Phase 10 (SentraBench and submission). Remaining open dependencies include sufficient historical observations for forecast experiments and the official revised hackathon handbook.
+- **Phase 7 (Vault and ShockLab)**: Persist immutable report versions and process submissions idempotently through Atlas and Shield; compare affected claim IDs, receipts, and versions across verified corrections, quarantined rumours, instruction-bearing documents, and hypothetical scenarios.
+- **Remaining phases**: Phase 8 (Full-stack integration), Phase 9 (Design and accessibility audit), Phase 10 (SentraBench and submission).
+- **Open dependencies**: Operator contact email (`SENTRA_SEC_USER_AGENT`) for live SEC EDGAR Infosys 6-K ingestion, external model credentials for live Council runs, genuine historical price feed permissions, and the official revised hackathon handbook.
