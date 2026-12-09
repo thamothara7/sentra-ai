@@ -1,0 +1,37 @@
+{
+  "manifest_version": "1.0",
+  "document_id": "infosys-fy26-6k-ifrs-inr",
+  "title": "Infosys Limited IFRS Consolidated Financial Statements (INR) — Form 6-K Exhibit",
+  "filing_type": "form_6k",
+  "issuer": {
+    "company_id": "infosys-limited",
+    "legal_name": "Infosys Limited",
+    "display_name": "Infosys",
+    "ticker": "INFY",
+    "exchange": "NSE/BSE/NYSE",
+    "cik": "0001067491"
+  },
+  "reporting_scope": "Consolidated",
+  "accounting_standard": "IFRS",
+  "period_label": "FY26",
+  "period_start": "2025-04-01",
+  "period_end": "2026-03-31",
+  "published_at": "2026-04-16T12:00:00Z",
+  "publication_time_status": "known",
+  "source_url": "https://www.sec.gov/Archives/edgar/data/1067491/<ACCESSION>/<EXHIBIT>",
+  "provider": "SEC EDGAR",
+  "usage_basis": "SEC EDGAR Fair Access Policy (declared User-Agent, <=10 req/s, local cache); issuer-authored exhibit.",
+  "attribution": "Infosys Limited Form 6-K (CIK 0001067491) via SEC EDGAR",
+  "is_synthetic": false,
+  "default_currency": "INR",
+  "default_unit_scale": "crore",
+  "default_display_unit": "₹ crore",
+  "permissions": {
+    "retrieval": "allowed",
+    "retention": "allowed",
+    "excerpt_display": "restricted",
+    "model_processing": "unknown",
+    "public_export": "denied",
+    "notes": "Set actual acceptanceDateTime, source_url, and expected_sha256 before importing a manually downloaded exhibit; or use `sentra-atlas import-sec-6k` with SENTRA_SEC_USER_AGENT."
+  }
+}

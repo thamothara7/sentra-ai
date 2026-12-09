@@ -38,8 +38,54 @@ The desk starts with the supported revenue finding and an unresolved profitabili
 
 Production captures: [desktop report](screenshots/report-desktop.png), [desktop evidence](screenshots/inspector-desktop.png), [phone report](screenshots/report-phone.png), [phone evidence](screenshots/inspector-phone.png). Browser validation ran through the project's Playwright runner because the interactive REPL's Chromium launch was denied by its host. Data and verification decisions in this phase are synthetic fixtures.
 
+## Phase 3 — December 9, 2026
+
+Implemented the Python 3.12 backend in `apps/api` using FastAPI, Pydantic v2, SQLite (WAL mode and foreign keys), `pdfplumber`, `beautifulsoup4`, `httpx`, and locked dependencies via `uv.lock`.
+
+- **Atlas & storage (`src/sentra_api/atlas/`, `src/sentra_api/storage/`)**: Enforces authorized `SourceManifest` validation with timezone-aware timestamps, separate per-action permissions (`retrieval`, `retention`, `excerpt_display`, `model_processing`, `public_export`), SHA-256 content-addressed read-only raw byte storage, idempotency conflict detection (`409`), content-hash deduplication on repeated imports, deterministic HTML/PDF/JSON table and passage extraction with exact locators (`page`, `table`, `row`, `column`, `cell_id`), `Decimal` numeric storage, explicit `unknown` publication-time handling (excluded from point-in-time cutoffs by default), restricted excerpt redaction, and hand-checked fact assertion verification.
+- **Provider boundary & SEC EDGAR Form 6-K adapter**: `RemoteSourceFetcher` enforces HTTPS, blocks private/loopback SSRF targets, checks an explicit host allowlist, requires `SENTRA_SEC_USER_AGENT` for `*.sec.gov`, applies bounded timeouts and retries, and records provider failures (`unavailable`, `unconfigured`) in SQLite. Added `import_infosys_6k_from_sec` and `apps/api/manifests/infosys-sec-6k.template.json` for Infosys Limited (`CIK 0001067491`).
+- **API & CLI (`src/sentra_api/api/`, `src/sentra_api/cli.py`)**: Added `/health`, `/api/health`, `/api/sources/status`, `/api/imports`, `/api/imports/multipart`, `/api/imports/fetch`, `/api/imports/sec-6k`, `/api/companies`, `/api/companies/{company_id}`, `/api/documents/{document_version_id}`, `/api/evidence`, and `/api/evidence/{fact_id}`, plus the `sentra-atlas` CLI.
+- **Synthetic test twin**: Added `apps/api/fixtures/synthetic_twin/` (`manifest.json`, `filing.html`, `manifest_unknown_pub.json`) mirroring Company A FY25 (`1,000`) and FY26 (`1,200`) ₹ crore consolidated revenue on page 14, table 2.
+
+| Verification | Observed result |
+| --- | --- |
+| `uv --directory apps/api lock` and `uv --directory apps/api sync --frozen` | Locked 42 packages and installed 41 packages (plus `sentra-api`) into `apps/api/.venv` on CPython 3.12.14. |
+| `apps/api/.venv/bin/ruff check --config apps/api/pyproject.toml apps/api/src apps/api/tests` | Passed (`All checks passed!`). |
+| `apps/api/.venv/bin/mypy --config-file apps/api/pyproject.toml apps/api/src apps/api/tests` | Passed with `--strict` (`Success: no issues found in 31 source files`). |
+| `apps/api/.venv/bin/pytest -c apps/api/pyproject.toml apps/api/tests -v` | 11 passed in 0.32s covering duplicate import (1 version, 2 hand-checked facts), PDF table extraction, restricted excerpts, unknown publication time exclusion, malformed inputs, unauthorized permissions, idempotency conflict, provider timeout/503/SSRF/missing-UA failures, CLI workflow, and mocked SEC 6-K multi-row header import (`replay` vs `public` cutoff modes). |
+| `apps/api/.venv/bin/sentra-atlas --data-dir /tmp/sentra-smoke import-doc ...` (run twice) + `evidence` | First import created `demo-a-results-v1-13632922afbe` with 2 hand-checked facts; second import returned `status: "duplicate"`, `created: false`; `evidence` on `2026-05-21` returned both facts with exact locators and `DEMO DATA` mode. |
+| Live HTTP probe of candidate genuine sources (`data.sec.gov`, `infosys.com`, `itcportal.com`, `rbi.org.in`) | `infosys.com` returned `Access Denied` (Akamai) and `itcportal.com` returned `406 - Not Acceptable` (AppTrana). `data.sec.gov` returned `"Undeclared Automated Tool"` when sent git `noreply` emails (`57949635+thamothara7@users.noreply.github.com`, `thamothara7@users.noreply.github.com`) because SEC Fair Access Policy requires a real declared contact email. `rbi.org.in/scripts/Disclaimer.aspx` returned HTTP 200. |
+
+## Phase 4 — December 9, 2026
+
+Implemented Shield, Lens, Verifier, and the persisted SQLite Evidence Graph in `apps/api`:
+
+- **Shield (`src/sentra_api/shield/`, `/api/shield/*`)**: Automatically evaluates every imported document version across trust boundaries (permissions, publication-time availability, `unverified_rumour` corroboration, syndication grouping by `source_origin_id`, and prompt-injection screening) while keeping financial `sentiment_polarity` separate from eligibility. Supports reviewer audit overrides and tracks `mistaken_quarantines_count` and `mistaken_acceptances_count`.
+- **Lens (`src/sentra_api/lens/`, `POST /api/lens/retrieve`)**: Scopes eligible, known-publication-time documents strictly by `company_id`, `reporting_scope`, and `as_of` cutoff (`replay` or `public`) **before** computing Okapi BM25 scores over passages and returning structured facts, `independent_origin_count`, and excluded/quarantined notices. Semantic/vector search remains deferred until a measured lexical baseline exists (`semantic_search_enabled: false`).
+- **Verifier & Evidence Graph (`src/sentra_api/verifier/`, `/api/verifier/*`, `/api/graph/*`)**: Separates untrusted `CandidateClaim` submissions (`candidate_claims`) from backend `VerificationDecision` records (`verification_decisions`), verifying `eligibility`, `entity`, `scope`, `period` (including wrong-year statement checks), `units`, `numerical_agreement` (`pct_growth_v1` `Decimal` receipts), and `statement_entailment`. Persists nodes and directed edges (`DERIVED_FROM`, `SUPPORTS`, `CONTRADICTS`, `VERIFIED_BY`) in SQLite `graph_nodes`/`graph_edges` with BFS impact traversal (`/api/graph/affected`).
+
+| Verification | Observed result |
+| --- | --- |
+| `apps/api/.venv/bin/ruff check --config apps/api/pyproject.toml apps/api/src apps/api/tests` | Passed (`All checks passed!`). |
+| `apps/api/.venv/bin/mypy --config-file apps/api/pyproject.toml apps/api/src apps/api/tests` | Passed (`Success: no issues found in 46 source files`). |
+| `apps/api/.venv/bin/pytest -c apps/api/pyproject.toml apps/api/tests -v` | 14 passed, adding coverage for supported 20% growth claim + graph traversal, wrong-year citation rejection, unsupported rumour quarantine, cross-entity rejection, scope/unit mismatch, insufficient profitability evidence, instruction injection quarantine, 5-copy syndication counting as 1 independent origin, genuine negative disclosure acceptance (`-12%` calculation and narrative passage), pre-cutoff BM25 scoping, and mistaken-quarantine/mistaken-acceptance tracking. |
+
+## Phase 5 — December 9, 2026
+
+Implemented Quant growth calculations, Council multi-role synthesis, SQLite checkpoints, bounded model provider adapters, and end-to-end research report publication in `apps/api`:
+
+- **Quant (`src/sentra_api/quant/`)**: Computes deterministic `Decimal` percentage revenue growth (`pct_growth_v1`) over comparable eligible periods with consistent units and scope, explicitly handling single-period, duration-mismatch, or zero-denominator cases as `unavailable`.
+- **Council & Provider Adapter (`src/sentra_api/council/`, `src/sentra_api/storage/phase5_repo.py`)**: Orchestrates `bull`, `bear`, `skeptic`, and `judge` over Lens's immutable eligible bundle and deterministic growth receipt with strict `call_budget`, `timeout_seconds`, `max_tokens`, and at most 1 Judge revision when Verifier rejects a proposed claim. Separates `DeterministicFixtureProvider` (`execution_mode: "fixture_only"`) from `OpenAICompatibleProvider` (`execution_mode: "authorized_live"`), enforces `model_processing == "allowed"` before outbound calls, strips `<think>` private reasoning, and excludes credentials from traces/DB.
+- **Checkpoints, Ordered Events & Atomic Report Publishing (`/api/research/*`)**: Persists `council_runs`, `council_outputs`, ordered `run_events` (`sequence` with `?after_sequence=` reconnect support), and `research_reports` (`UNIQUE(run_id)`). Supports `stop_after_stage` checkpoints and `POST /api/research/runs/{run_id}/resume` publishing exactly one report version (`v1`). Insufficient evidence (`422`) and unavailable/unconfigured model providers (`503` / `403`) fail without claiming success or publishing reports.
+
+| Verification | Observed result |
+| --- | --- |
+| `apps/api/.venv/bin/ruff check --config apps/api/pyproject.toml apps/api/src apps/api/tests` | Passed (`All checks passed!`). |
+| `apps/api/.venv/bin/mypy --config-file apps/api/pyproject.toml apps/api/src apps/api/tests` | Passed (`Success: no issues found in 55 source files`). |
+| `apps/api/.venv/bin/pytest -c apps/api/pyproject.toml apps/api/tests -v` | 19 passed, adding Phase 5 tests for end-to-end fixture-only Council report generation + idempotency, stop-after-`bull` checkpoint & resume publishing exactly 1 report, insufficient-evidence (`422`) and unconfigured-model (`503`) failure paths, mocked live HTTP model revision loop + `model_processing` permission gate + `<think>`/API-key isolation, HTTP 503 failure, and failure after max 1 revision. |
+
 ## Next work
 
-Phase 3 introduces FastAPI, SQLite, typed backend contracts and Atlas import with one genuine permitted document. The first backend milestone spans Phases 3–5 and ends with a research report that cites a genuine permitted filing, reproduces a calculation, shows three competing arguments and a judge's synthesis, and explicitly identifies missing evidence.
-
-Open dependencies include rights for a particular filing and its intended model use, compatible extraction on that filing, access to a model provider, sufficient historical observations for a forecast experiment and the official revised handbook for scoring verification.
+- **Live external inputs**: Set `SENTRA_SEC_USER_AGENT` with an operator's real contact email for live SEC EDGAR Infosys Form 6-K ingestion, and set `SENTRA_MODEL_BASE_URL` / `SENTRA_MODEL_API_KEY` / `SENTRA_MODEL_NAME` to exercise a live external model run (`provider_mode="live_required"`).
+- **Phase 6 (Quant, Forecast, and Risk)**: Extend numerical receipts to margins, returns, volatility, and drawdown; add historical-frequency and logistic-regression forecasts with chronological splits, horizon gaps, and Brier/calibration evaluation; add paper portfolio limits and stress scenarios.
+- **Remaining phases**: Phase 7 (Vault and ShockLab), Phase 8 (Full-stack integration), Phase 9 (Design and accessibility audit), Phase 10 (SentraBench and submission). Remaining open dependencies include sufficient historical observations for forecast experiments and the official revised hackathon handbook.

@@ -1,0 +1,37 @@
+{
+  "manifest_version": "1.0",
+  "document_id": "demo-unknown-pub-results",
+  "title": "FY26 undated filing excerpt (Synthetic Test Twin)",
+  "filing_type": "annual_results",
+  "issuer": {
+    "company_id": "company-a-synthetic",
+    "legal_name": "Company A Limited (Synthetic)",
+    "display_name": "Company A",
+    "ticker": "SYNTHA",
+    "exchange": "SYNTHETIC"
+  },
+  "reporting_scope": "Consolidated",
+  "accounting_standard": "Ind AS (Synthetic)",
+  "period_label": "FY26",
+  "period_start": "2025-04-01",
+  "period_end": "2026-03-31",
+  "published_at": null,
+  "publication_time_status": "unknown",
+  "observed_at": "2026-05-22T11:30:00+05:30",
+  "source_url": "https://sentra.local/fixtures/company-a/undated-excerpt.html",
+  "provider": "Project-authored synthetic fixture",
+  "usage_basis": "Project-authored synthetic fixture with unknown publication timestamp",
+  "attribution": "Sentra project-authored synthetic fixture",
+  "is_synthetic": true,
+  "default_currency": "INR",
+  "default_unit_scale": "crore",
+  "default_display_unit": "₹ crore",
+  "permissions": {
+    "retrieval": "allowed",
+    "retention": "allowed",
+    "excerpt_display": "allowed",
+    "model_processing": "allowed",
+    "public_export": "allowed",
+    "notes": "Exercises unknown publication time handling; excluded from dated cutoffs."
+  }
+}

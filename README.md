@@ -35,4 +35,39 @@ npx playwright install chromium --only-shell
 npm run test:e2e
 ```
 
-Codex assisted with research, design, implementation and testing. The proposed Python backend, ingestion of permitted filings and model integrations belong to subsequent phases. The project scope is educational research and paper simulation.
+## Run and verify the Python backend (Atlas, Shield, Lens, Verifier, Council)
+
+Use Python 3.12 and `uv` in `apps/api`:
+
+```sh
+uv --directory apps/api sync --frozen
+uv --directory apps/api run uvicorn sentra_api.main:app --reload
+```
+
+Or exercise the Atlas CLI directly against the synthetic test twin (imports twice, preserves one version, and retrieves two hand-checked facts):
+
+```sh
+apps/api/.venv/bin/sentra-atlas --data-dir /tmp/sentra-smoke import-doc \
+  --manifest apps/api/fixtures/synthetic_twin/manifest.json \
+  --file apps/api/fixtures/synthetic_twin/filing.html
+apps/api/.venv/bin/sentra-atlas --data-dir /tmp/sentra-smoke import-doc \
+  --manifest apps/api/fixtures/synthetic_twin/manifest.json \
+  --file apps/api/fixtures/synthetic_twin/filing.html
+apps/api/.venv/bin/sentra-atlas --data-dir /tmp/sentra-smoke evidence \
+  --company-id company-a-synthetic --as-of 2026-05-21
+```
+
+Run backend lint, strict type checks, and tests from the repository root:
+
+```sh
+apps/api/.venv/bin/ruff check --config apps/api/pyproject.toml apps/api/src apps/api/tests
+apps/api/.venv/bin/mypy --config-file apps/api/pyproject.toml apps/api/src apps/api/tests
+apps/api/.venv/bin/pytest -c apps/api/pyproject.toml apps/api/tests -v
+```
+
+### Sources, providers, and limitations
+
+- **Synthetic test twin**: Project-authored HTML filing (`apps/api/fixtures/synthetic_twin/`) labelled `DEMO DATA` and `is_synthetic=true`.
+- **SEC EDGAR (`sec-edgar`)**: Configured in `sentra_api.atlas.sec_edgar` for Infosys Limited (`CIK 0001067491`, Form 6-K) under SEC Fair Access Policy (`User-Agent: OrgName contact@domain`, max 10 req/s, local caching). Live automated fetch requires setting `SENTRA_SEC_USER_AGENT` with a valid non-`noreply` contact email; raw third-party filing bytes are retained locally in gitignored `apps/api/data/` with `public_export="denied"`.
+- **External model provider (`model-provider`)**: Supports `fixture_only` (`DeterministicFixtureProvider`, zero API keys required) and optional OpenAI-compatible live endpoints via `SENTRA_MODEL_BASE_URL`, `SENTRA_MODEL_API_KEY`, and `SENTRA_MODEL_NAME`. Live model calls are blocked unless every eligible source document has `permissions.model_processing == "allowed"`, and unconfigured live requests fail explicitly (`503`) without publishing a report.
+- **Coding assistance & scope**: Codex and Antigravity assisted with research, design, implementation, and tests. The product scope is educational research and paper simulation only, excluding brokerage, order execution, and personalized recommendations.

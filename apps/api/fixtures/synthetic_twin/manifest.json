@@ -1,0 +1,69 @@
+{
+  "manifest_version": "1.0",
+  "document_id": "demo-a-results",
+  "title": "FY26 annual results (Synthetic Test Twin)",
+  "filing_type": "annual_results",
+  "issuer": {
+    "company_id": "company-a-synthetic",
+    "legal_name": "Company A Limited (Synthetic)",
+    "display_name": "Company A",
+    "ticker": "SYNTHA",
+    "exchange": "SYNTHETIC"
+  },
+  "reporting_scope": "Consolidated",
+  "accounting_standard": "Ind AS (Synthetic)",
+  "period_label": "FY26",
+  "period_start": "2025-04-01",
+  "period_end": "2026-03-31",
+  "published_at": "2026-05-20T16:00:00+05:30",
+  "publication_time_status": "known",
+  "observed_at": "2026-05-21T09:00:00+05:30",
+  "source_url": "https://sentra.local/fixtures/company-a/fy26-results.html",
+  "provider": "Project-authored synthetic fixture",
+  "usage_basis": "Project-authored synthetic test twin (DEMO DATA)",
+  "attribution": "Sentra project-authored synthetic fixture",
+  "is_synthetic": true,
+  "default_currency": "INR",
+  "default_unit_scale": "crore",
+  "default_display_unit": "₹ crore",
+  "permissions": {
+    "retrieval": "allowed",
+    "retention": "allowed",
+    "excerpt_display": "allowed",
+    "model_processing": "allowed",
+    "public_export": "allowed",
+    "notes": "Synthetic test twin safe for offline tests, CI, and public demos."
+  },
+  "period_definitions": {
+    "FY25": {
+      "period_label": "FY25",
+      "period_start": "2024-04-01",
+      "period_end": "2025-03-31"
+    },
+    "FY26": {
+      "period_label": "FY26",
+      "period_start": "2025-04-01",
+      "period_end": "2026-03-31"
+    }
+  },
+  "hand_checked_expectations": [
+    {
+      "metric_key": "revenue",
+      "period_label": "FY25",
+      "expected_value_decimal": "1000",
+      "expected_page": 14,
+      "expected_table": 2,
+      "expected_row_contains": "Revenue",
+      "expected_column_contains": "FY25"
+    },
+    {
+      "metric_key": "revenue",
+      "period_label": "FY26",
+      "expected_value_decimal": "1200",
+      "expected_page": 14,
+      "expected_table": 2,
+      "expected_row_contains": "Revenue",
+      "expected_column_contains": "FY26"
+    }
+  ]
+}
