@@ -5,7 +5,7 @@ import sqlite3
 from collections import deque
 from datetime import UTC, datetime
 
-from sentra_api.contracts.atlas import CutoffMode, DocumentVersion, PassageRecord
+from sentra_api.contracts.atlas import CutoffMode, DocumentVersion, FinancialFact, PassageRecord
 from sentra_api.contracts.phase4 import (
     CalculationReceipt,
     CandidateClaim,
@@ -435,7 +435,7 @@ class Phase4Repository:
                 rows = conn.execute(
                     """
                     SELECT * FROM graph_edges
-                    WHERE to_node_id = ? OR (from_node_id = ? AND edge_type IN ('SUPPORTS', 'CONTRADICTS', 'QUALIFIES'))
+                    WHERE to_node_id = ? OR (from_node_id = ? AND edge_type IN ('SUPPORTS', 'CONTRADICTS', 'QUALIFIES', 'SUPERSEDES'))
                     """,
                     (current, current),
                 ).fetchall()
@@ -452,6 +452,64 @@ class Phase4Repository:
                         queue.append(next_id)
 
             return sorted(affected_claims), traversed
+
+    def add_supersedes_edge(
+        self,
+        *,
+        company_id: str,
+        new_fact: FinancialFact,
+        old_fact: FinancialFact,
+        reason: str = "Verified filing amendment superseded prior fact value.",
+    ) -> GraphEdge:
+        """Persist a directed SUPERSEDES edge between a replacement fact and the earlier fact."""
+        now_iso = datetime.now(UTC).isoformat()
+        new_node_id = f"fact:{new_fact.fact_id}"
+        old_node_id = f"fact:{old_fact.fact_id}"
+        edge = GraphEdge(
+            edge_id=f"edge-sup-{new_fact.fact_id[:12]}-{old_fact.fact_id[:12]}",
+            from_node_id=new_node_id,
+            edge_type="SUPERSEDES",
+            to_node_id=old_node_id,
+            metadata={
+                "reason": reason,
+                "previous_value": str(old_fact.value_decimal),
+                "replacement_value": str(new_fact.value_decimal),
+            },
+        )
+        with self._repo.connect() as conn:
+            for fact, node_id in ((new_fact, new_node_id), (old_fact, old_node_id)):
+                conn.execute(
+                    """
+                    INSERT INTO graph_nodes (
+                        node_id, node_type, company_id, label, metadata_json, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(node_id) DO NOTHING
+                    """,
+                    (
+                        node_id,
+                        "fact",
+                        company_id,
+                        f"{fact.metric_label} {fact.period_label}: {fact.value_decimal} {fact.display_unit}",
+                        json.dumps({"document_version_id": fact.document_version_id}),
+                        now_iso,
+                    ),
+                )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO graph_edges (
+                    edge_id, from_node_id, edge_type, to_node_id, metadata_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    edge.edge_id,
+                    edge.from_node_id,
+                    edge.edge_type,
+                    edge.to_node_id,
+                    json.dumps(edge.metadata),
+                    now_iso,
+                ),
+            )
+        return edge
 
     @staticmethod
     def _row_to_shield(row: sqlite3.Row) -> ShieldDecision:

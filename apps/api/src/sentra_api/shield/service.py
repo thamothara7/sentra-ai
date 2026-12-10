@@ -4,6 +4,8 @@ import re
 import uuid
 from datetime import UTC, datetime
 
+from bs4 import BeautifulSoup
+
 from sentra_api.contracts.atlas import DocumentVersion
 from sentra_api.contracts.phase4 import (
     ReviewOutcome,
@@ -12,6 +14,7 @@ from sentra_api.contracts.phase4 import (
     ShieldMetricsResponse,
     ShieldOutcome,
 )
+from sentra_api.storage.blob_store import BlobStore
 from sentra_api.storage.phase4_repo import Phase4Repository
 from sentra_api.storage.sqlite import SentraRepository
 
@@ -97,9 +100,35 @@ def classify_sentiment(texts: list[str]) -> SentimentPolarity:
 class ShieldService:
     """Evaluates imported document versions across security and provenance trust boundaries."""
 
-    def __init__(self, *, repo: SentraRepository, phase4_repo: Phase4Repository) -> None:
+    def __init__(self, *, repo: SentraRepository, phase4_repo: Phase4Repository, blobs: BlobStore) -> None:
         self._repo = repo
         self._p4 = phase4_repo
+        self._blobs = blobs
+
+    def _html_flags(self, doc: DocumentVersion) -> list[str] | None:
+        """Screen visible HTML outside the table and numbered-page extraction scope too."""
+        if doc.media_type != "text/html":
+            return []
+        with self._repo.connect() as conn:
+            (path,) = conn.execute(
+                "SELECT blob_relpath FROM document_versions WHERE document_version_id=?",
+                (doc.document_version_id,),
+            ).fetchone()
+        try:
+            raw = self._blobs.read_bytes(path)
+        except OSError:
+            return None
+        return detect_instruction_injection([BeautifulSoup(raw, "html.parser").get_text(" ", strip=True)])
+
+    def decision_for_submission(self, doc: DocumentVersion) -> ShieldDecision:
+        decision = self._p4.get_shield_decision(doc.document_version_id)
+        if decision and decision.decision != "eligible":
+            return decision
+        if decision:
+            flags = self._html_flags(doc)
+            if flags is not None and set(flags).issubset(decision.injection_flags):
+                return decision
+        return self.evaluate_document(doc.document_version_id)
 
     def evaluate_document(self, document_version_id: str) -> ShieldDecision:
         doc = self._repo.get_document(document_version_id)
@@ -107,7 +136,8 @@ class ShieldService:
             raise ValueError(f"Document version {document_version_id!r} not found")
 
         raw_texts = self._load_unredacted_texts(doc)
-        injection_flags = detect_instruction_injection(raw_texts)
+        html_flags = self._html_flags(doc)
+        injection_flags = sorted(set(detect_instruction_injection(raw_texts) + (html_flags or [])))
         sentiment = classify_sentiment(raw_texts)
         origin_group_id = doc.source_origin_id or f"sha256:{doc.content_sha256[:16]}"
         now = datetime.now(UTC)
@@ -122,6 +152,11 @@ class ShieldService:
             decision = "rejected"
             reason_code = "missing_retrieval_or_retention_rights"
             reason_detail = "Manifest permissions do not authorize retrieval and retention."
+        elif html_flags is None:
+            decision = "quarantined"
+            reason_code = "missing_source_bytes"
+            reason_detail = "The original HTML was unavailable for screening."
+            review_outcome = "pending_review"
         elif injection_flags:
             decision = "quarantined"
             reason_code = "instruction_injection"
@@ -131,6 +166,10 @@ class ShieldService:
             )
             needed_corroboration = "Human review required to verify whether directives are benign boilerplate."
             review_outcome = "pending_review"
+        elif doc.source_trust_tier == "hypothetical_scenario":
+            decision = "quarantined"
+            reason_code = "hypothetical_assumption"
+            reason_detail = "Assumptions are available for paper simulation only."
         elif doc.source_trust_tier == "unverified_rumour":
             if not self._has_eligible_corroboration(doc):
                 decision = "quarantined"
@@ -209,7 +248,7 @@ class ShieldService:
                 and corr_doc.company_id == doc.company_id
                 and corr_shield is not None
                 and corr_shield.decision == "eligible"
-                and corr_doc.source_trust_tier != "unverified_rumour"
+                and corr_doc.source_trust_tier not in {"unverified_rumour", "hypothetical_scenario"}
             ):
                 return True
         return False

@@ -20,6 +20,7 @@ SourceTrustTier = Literal[
     "syndicated_news",
     "unverified_rumour",
     "synthetic_twin",
+    "hypothetical_scenario",
 ]
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")

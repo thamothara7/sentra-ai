@@ -61,8 +61,13 @@ class CouncilService:
             max_tokens=settings.model_max_tokens,
         )
 
-    def start_run(self, req: CreateResearchRunRequest) -> ResearchRunDetailResponse:
-        fingerprint = hashlib.sha256(req.model_dump_json().encode("utf-8")).hexdigest()
+    def prepare_run(
+        self, req: CreateResearchRunRequest
+    ) -> tuple[ResearchRunDetailResponse, dict[str, Any], bool]:
+        payload_for_fingerprint = req.model_copy(update={"async_execution": False})
+        fingerprint = hashlib.sha256(
+            payload_for_fingerprint.model_dump_json().encode("utf-8")
+        ).hexdigest()
         run_id = f"run-{uuid.uuid4().hex[:12]}"
         initial_checkpoint: dict[str, Any] = {
             "completed_steps": [],
@@ -81,7 +86,7 @@ class CouncilService:
         if not created:
             detail = self._p5.get_run_detail(summary.run_id)
             assert detail is not None
-            return detail
+            return detail, detail.checkpoint_state, False
 
         self._p5.append_event(
             run_id=run_id,
@@ -89,14 +94,32 @@ class CouncilService:
             status="info",
             detail=f"Started research run for {req.company_id} (cutoff={req.as_of or 'latest'})",
         )
-        return self._execute_from_checkpoint(run_id=run_id, req=req, checkpoint=initial_checkpoint)
+        detail = self._p5.get_run_detail(run_id)
+        assert detail is not None
+        return detail, initial_checkpoint, True
 
-    def resume_run(self, run_id: str) -> ResearchRunDetailResponse:
+    def execute_prepared(
+        self,
+        run_id: str,
+        req: CreateResearchRunRequest,
+        checkpoint: dict[str, Any],
+    ) -> ResearchRunDetailResponse:
+        return self._execute_from_checkpoint(run_id=run_id, req=req, checkpoint=checkpoint)
+
+    def start_run(self, req: CreateResearchRunRequest) -> ResearchRunDetailResponse:
+        detail, checkpoint, should_execute = self.prepare_run(req)
+        if not should_execute:
+            return detail
+        return self.execute_prepared(detail.run.run_id, req, checkpoint)
+
+    def prepare_resume(
+        self, run_id: str
+    ) -> tuple[ResearchRunDetailResponse, CreateResearchRunRequest | None, dict[str, Any], bool]:
         detail = self._p5.get_run_detail(run_id)
         if detail is None:
             raise InvalidRunResumeError(f"Research run {run_id!r} not found")
         if detail.run.status == "published":
-            return detail
+            return detail, None, detail.checkpoint_state, False
         if detail.run.status != "paused":
             raise InvalidRunResumeError(
                 f"Research run {run_id!r} is in terminal status {detail.run.status!r} and cannot resume"
@@ -121,7 +144,15 @@ class CouncilService:
             status="info",
             detail=f"Resumed run from checkpoint (completed={checkpoint.get('completed_steps', [])})",
         )
-        return self._execute_from_checkpoint(run_id=run_id, req=req, checkpoint=checkpoint)
+        updated = self._p5.get_run_detail(run_id)
+        assert updated is not None
+        return updated, req, checkpoint, True
+
+    def resume_run(self, run_id: str) -> ResearchRunDetailResponse:
+        detail, req, checkpoint, should_execute = self.prepare_resume(run_id)
+        if not should_execute or req is None:
+            return detail
+        return self.execute_prepared(run_id, req, checkpoint)
 
     def _select_provider(
         self,

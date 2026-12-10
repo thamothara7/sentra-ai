@@ -19,9 +19,15 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Next.js. The default report is Company A on 21 May 2026. Activate **View revenue growth evidence** to find the FY25 and FY26 cells, then expand **Cell references** for their identifiers and period ends. Close the inspector to return to the finding.
+Open the local URL printed by Next.js. When the FastAPI backend (`SENTRA_API_ORIGIN`, default `http://127.0.0.1:8000`) is running, the workspace connects Research Desk (`/`), **AI Council** (`/council`), **Evidence & Graph** (`/evidence`), **Forecast** (`/forecast`), **Risk Lab** (`/risk`), and **ShockLab** (`/shocklab`) to the typed API via `/api/backend/*`, driving run progress from persisted SSE events (`/api/research/runs/{run_id}/events` with `Last-Event-ID` reconnect) and surfacing provider errors and data vintage.
 
-Try Company B on the same date for a missing citation, or 20 May for a cutoff before either report was observed. The application reads one local, typed fixture provider and displays **DEMO DATA**. It requires no API keys. [Fixture provider](apps/web/lib/fixture-provider.ts)
+When the backend is offline, Research Desk (`/`) falls back cleanly to the Phase 2 local fixture provider (`DEMO DATA`, Company A and Company B on `2026-05-21`). Activate **View revenue growth evidence** to inspect the FY25 and FY26 cells, then expand **Cell references** for their identifiers and period ends. Close the inspector to return to the finding. [Fixture provider](apps/web/lib/fixture-provider.ts)
+
+### Screens still using fixtures or deferred
+
+- **Research Desk (`/`) offline fallback & `fixture_only` Council**: Uses synthetic `DEMO DATA` when FastAPI is unavailable or when external LLM credentials (`SENTRA_MODEL_BASE_URL`, `SENTRA_MODEL_API_KEY`) are not configured.
+- **Forecast (`/forecast`) & Risk Lab (`/risk`)**: Support importing labelled `DEMO DATA` synthetic prices (`Load synthetic prices`) until a licensed market price feed is configured.
+- **Deferred screens**: **Overview**, **Company Workspace**, full **Intelligence Feed**, **SentraBench** (Phase 10), and persistent **Settings** (theme preference currently persists in browser `localStorage`).
 
 ## Verify the frontend
 
@@ -35,7 +41,7 @@ npx playwright install chromium --only-shell
 npm run test:e2e
 ```
 
-## Run and verify the Python backend (Atlas, Shield, Lens, Verifier, Council, Quant, Forecast, Risk)
+## Run and verify the Python backend
 
 Use Python 3.12 and `uv` in `apps/api`:
 
@@ -64,6 +70,27 @@ apps/api/.venv/bin/ruff check --config apps/api/pyproject.toml apps/api/src apps
 apps/api/.venv/bin/mypy --config-file apps/api/pyproject.toml apps/api/src apps/api/tests
 apps/api/.venv/bin/pytest -c apps/api/pyproject.toml apps/api/tests -v
 ```
+
+## Try Market Shock Lab
+
+From the repository root, prepare a local API with a synthetic original filing, its amendment and a published Council report. Using the same data directory for both commands lets Vault retain versions across restarts.
+
+```sh
+uv --directory apps/api sync --frozen
+export SENTRA_DATA_DIR="$(mktemp -d)"
+apps/api/.venv/bin/python apps/api/examples/seed_shocklab.py
+apps/api/.venv/bin/uvicorn sentra_api.main:app --host 127.0.0.1 --port 8000
+```
+
+Start the web app in a second terminal using the Research Desk instructions above, then open **ShockLab**. The Next.js server connects to the local API. Set `SENTRA_API_ORIGIN` in the web server environment if the backend uses another origin.
+
+1. Select the seeded report, choose **Imported document**, select **Amended FY26 results (DEMO DATA)**, and set the research cutoff to **2026-06-06**. Processing the amendment creates v2. Compare the FY26 revenue cells (₹1,200 crore and ₹1,150 crore) and growth receipts (20% and 15%). Expand either version to inspect its filings and operand IDs.
+2. Submit an **Unverified note** with an unsupported rumour. The event history records Shield's reason and the factual report stays at v2.
+3. Select **Hypothetical scenario**, enter a ₹250 paper exposure and an assumed −4% change. The simulation records a ₹10 paper loss. Reload to inspect the assumptions, outcome and audit record.
+
+The version and event endpoints are documented under **Vault and ShockLab** in FastAPI's `/docs`. Automatic revisions currently cover a single verified revenue-growth claim. Other report shapes go to review. Genuine filing corrections require an independently sourced, matching checked cell. Source identity and permissions come from operator-provided manifests. The demo is designed for a local installation.
+
+With the seeded API running, execute `npm run build` (or `npx next build --webpack` in environments blocking child-process loopback sockets) and `npm run test:shocklab` in `apps/web` to reproduce both the ShockLab and full-stack (`fullstack.spec.ts`) desktop and phone journeys (`npm run test:fullstack` runs `fullstack.spec.ts` alone). Each browser test creates fresh synthetic research runs.
 
 ### Sources, providers, and limitations
 

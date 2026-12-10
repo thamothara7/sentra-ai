@@ -129,6 +129,11 @@ export function Report({
         </div>
         <h3>Did profitability improve?</h3>
         <p className="muted">{report.profitability.reason}</p>
+        {report.profitability.neededEvidence && (
+          <p className="muted">
+            Needed evidence: {report.profitability.neededEvidence}
+          </p>
+        )}
       </section>
     </article>
   );
@@ -156,7 +161,9 @@ export function SourceOverview({
         <div className="paper-rule" />
         <p>{document.scope} financial statements</p>
         <div className="paper-footer">
-          <span>Synthetic filing</span>
+          <span>
+            {report.mode === "DEMO DATA" ? "Synthetic filing" : "Authorized filing"}
+          </span>
           <span>{document.version}</span>
         </div>
       </div>

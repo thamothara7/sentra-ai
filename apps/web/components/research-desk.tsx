@@ -1,41 +1,40 @@
 "use client";
 
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type MouseEvent,
-} from "react";
-import {
-  AlignLeft,
+  AlertTriangle,
   ArrowRight,
-  BookOpen,
-  ChartNoAxesColumn,
-  ChevronRight,
-  CornerDownLeft,
-  FileQuestion,
-  FlaskConical,
-  Layers2,
-  Menu,
-  Moon,
-  PanelLeftClose,
-  Search,
-  Sun,
-  X,
+  Play,
+  RefreshCw,
 } from "lucide-react";
 import Link from "next/link";
-import { keepTabInDialog } from "./dialog-keyboard";
+import { useRouter } from "next/navigation";
 import { Evidence } from "./evidence";
 import { Report, SourceOverview } from "./report";
+import { WorkspaceShell, type ReportSectionLink } from "./workspace-shell";
 import type { ResearchReport } from "@/lib/research";
+import {
+  clientApiFetch,
+  type ResearchRunDetailResponse,
+  type ResearchRunSummary,
+  type RunEventRecord,
+  type SourceStatusResponse,
+} from "@/lib/sentra-api";
+import { consumeRunEventsStream } from "@/lib/sse-client";
 
 interface DeskProps {
   companies: readonly { id: string; name: string }[];
   company: string;
   date: string;
+  scope: "Consolidated" | "Standalone";
+  cutoffMode: "replay" | "public";
   report: ResearchReport | null;
   error: string | null;
+  backendConnected: boolean;
+  backendError: string | null;
+  sourceStatus: SourceStatusResponse | null;
+  activeRun: ResearchRunSummary | null;
+  vaultLatestVersion: number;
 }
 
 const compactQuery = "(max-width: 1023px)";
@@ -45,83 +44,77 @@ function subscribeCompact(notify: () => void) {
   return () => media.removeEventListener("change", notify);
 }
 
-const sections = [
-  { id: "desk", name: "Research Desk", Icon: BookOpen },
-  { id: "finding", name: "Revenue growth", Icon: AlignLeft },
-  { id: "annual-revenue", name: "Annual revenue", Icon: ChartNoAxesColumn },
-  { id: "questions", name: "Open question", Icon: FileQuestion },
-];
-
 export function ResearchDesk({
   companies,
   company,
   date,
+  scope,
+  cutoffMode,
   report,
   error,
+  backendConnected,
+  backendError,
+  sourceStatus,
+  activeRun,
+  vaultLatestVersion,
 }: DeskProps) {
+  const router = useRouter();
   const [inspecting, setInspecting] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
-  const [query, setQuery] = useState("");
-  const [active, setActive] = useState("desk");
+  const [active, setActive] = useState("finding");
   const compact = useSyncExternalStore(
     subscribeCompact,
     () => window.matchMedia(compactQuery).matches,
     () => false,
   );
-  const launcher = useRef<HTMLDialogElement>(null);
   const triggerId = useRef("finding-citation");
-  const available = sections.filter(
-    (s) =>
-      s.id === "desk" ||
-      (report &&
-        (s.id !== "annual-revenue" || report.revenue.status === "supported")),
-  );
-  const matches = available.filter((s) =>
-    s.name.toLowerCase().includes(query.trim().toLowerCase()),
-  );
 
-  function showLauncher() {
-    setQuery("");
-    if (!launcher.current?.open) launcher.current?.showModal();
-    launcher.current?.querySelector("input")?.focus();
-  }
+  // Live SSE run creation state
+  const [question, setQuestion] = useState(
+    "How did revenue change, and did profitability improve?",
+  );
+  const [runScope, setRunScope] = useState<"Consolidated" | "Standalone">(
+    scope,
+  );
+  const [runCutoffMode, setRunCutoffMode] = useState<"replay" | "public">(
+    cutoffMode,
+  );
+  const [providerMode, setProviderMode] = useState<
+    "auto" | "fixture_only" | "live_required"
+  >("auto");
+  const [running, setRunning] = useState(false);
+  const [streamEvents, setStreamEvents] = useState<RunEventRecord[]>([]);
+  const [streamNotice, setStreamNotice] = useState<string | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [createdRunId, setCreatedRunId] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const reportSections: ReportSectionLink[] = report
+    ? [
+        { id: "finding", name: "Revenue growth", icon: "finding" },
+        ...(report.revenue.status === "supported"
+          ? [
+              {
+                id: "annual-revenue",
+                name: "Annual revenue",
+                icon: "revenue" as const,
+              },
+            ]
+          : []),
+        { id: "questions", name: "Open question", icon: "questions" },
+      ]
+    : [];
 
   useEffect(() => {
-    try {
-      document.documentElement.dataset.theme =
-        localStorage.getItem("sentra-theme") || "dark";
-    } catch {}
-    function keydown(event: KeyboardEvent) {
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        event.key.toLowerCase() === "k" &&
-        !document.querySelector("dialog[open]")
-      ) {
-        event.preventDefault();
-        showLauncher();
-      }
-    }
-    const syncHash = () => setActive(window.location.hash.slice(1) || "desk");
+    const syncHash = () => setActive(window.location.hash.slice(1) || "finding");
     syncHash();
     window.addEventListener("hashchange", syncHash);
-    document.addEventListener("keydown", keydown);
     return () => {
       window.removeEventListener("hashchange", syncHash);
-      document.removeEventListener("keydown", keydown);
+      abortRef.current?.abort();
     };
   }, []);
 
-  function toggleTheme() {
-    const theme =
-      document.documentElement.dataset.theme === "light" ? "dark" : "light";
-    document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem("sentra-theme", theme);
-    } catch {}
-  }
-
-  function navigate(id: string) {
-    launcher.current?.close();
+  function navigateSection(id: string) {
     if (window.location.hash !== "#" + id)
       window.history.pushState(null, "", "#" + id);
     document.getElementById(id)?.scrollIntoView();
@@ -146,218 +139,377 @@ export function ResearchDesk({
     });
   }
 
-  function clickSection(event: MouseEvent<HTMLAnchorElement>, id: string) {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-      return;
+  async function startCouncilRun(event: React.FormEvent) {
     event.preventDefault();
-    navigate(id);
+    if (running) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setRunning(true);
+    setRunError(null);
+    setStreamEvents([]);
+    setStreamNotice("Submitting research run…");
+
+    try {
+      const initial = await clientApiFetch<ResearchRunDetailResponse>(
+        "/api/research/runs",
+        {
+          company_id: company,
+          question,
+          as_of: date || null,
+          cutoff_mode: runCutoffMode,
+          reporting_scope: runScope,
+          provider_mode: providerMode,
+          async_execution: true,
+        },
+      );
+      const runId = initial.run.run_id;
+      setCreatedRunId(runId);
+      setStreamEvents(initial.events);
+      const lastSeq = initial.events.at(-1)?.sequence ?? 0;
+      setStreamNotice(`Streaming persisted SSE events for ${runId}…`);
+
+      const completion = await consumeRunEventsStream({
+        runId,
+        initialLastSequence: lastSeq,
+        signal: controller.signal,
+        onEvent: (ev) => {
+          setStreamEvents((prev) =>
+            prev.some((existing) => existing.sequence === ev.sequence)
+              ? prev
+              : [...prev, ev],
+          );
+        },
+        onReconnect: (seq, attempt) => {
+          setStreamNotice(
+            `SSE stream interrupted — reconnecting with Last-Event-ID ${seq} (attempt ${attempt})…`,
+          );
+        },
+        onComplete: (done) => {
+          setStreamNotice(
+            `Stream completed (${done.status}) at sequence #${done.last_sequence}. Fetching durable report…`,
+          );
+        },
+      });
+
+      const durable = await clientApiFetch<ResearchRunDetailResponse>(
+        `/api/research/runs/${encodeURIComponent(runId)}`,
+      );
+      setStreamEvents(durable.events);
+
+      if (completion.status === "published" && durable.report) {
+        setStreamNotice(
+          `Durable report ${durable.report.report_id} (${durable.report.version}) ready.`,
+        );
+        const params = new URLSearchParams({
+          company,
+          date,
+          scope: runScope,
+          cutoffMode: runCutoffMode,
+          runId,
+        });
+        router.push(`/?${params.toString()}`);
+        router.refresh();
+      } else {
+        setRunError(
+          durable.run.error_message ||
+            `Run ended with status "${durable.run.status}" (${durable.run.error_code || "no_report"}).`,
+        );
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setRunError(
+        err instanceof Error ? err.message : "Failed to run Council research.",
+      );
+      setStreamNotice(null);
+    } finally {
+      setRunning(false);
+    }
   }
 
+  const unhealthyProviders =
+    sourceStatus?.providers.filter((p) => p.status !== "healthy") ?? [];
+
   return (
-    <div className={`shell ${collapsed ? "rail-collapsed" : ""}`}>
-      <a className="skip" href="#desk">
-        Skip to Research Desk
-      </a>
-      <nav aria-label="Workspace navigation" className="rail">
-        <div className="rail-top">
-          <span className="brand" aria-label="Sentra">
-            sentra<span>.</span>
-          </span>
-          <button
-            type="button"
-            className="icon-button rail-toggle"
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-expanded={!collapsed}
-            onClick={() => setCollapsed(!collapsed)}
-          >
-            <PanelLeftClose size={17} />
-          </button>
-        </div>
-        <div className="rail-content">
-          <p className="nav-label">Workspace</p>
-          {available.map(({ id, name, Icon }, index) => (
-            <div key={id}>
-              {index === 1 && (
-                <p className="nav-label outline-label">In this report</p>
-              )}
-              <a
-                href={`#${id}`}
-                onClick={(event) => clickSection(event, id)}
-                className={active === id ? "selected" : ""}
-                aria-current={active === id ? "location" : undefined}
-                aria-label={name}
-                title={collapsed ? name : undefined}
-              >
-                <Icon size={17} />
-                <span>{name}</span>
-              </a>
-            </div>
-          ))}
-        </div>
-        <div className="rail-bottom">
-          <Layers2 size={15} />
-          <span>Demo workspace</span>
-        </div>
-      </nav>
-      <main className="main">
-        <header className="toolbar">
-          <button
-            className="icon-button mobile-menu"
-            aria-label="Open workspace navigation"
-            onClick={showLauncher}
-          >
-            <Menu size={20} />
-          </button>
-          <div className="breadcrumb">
-            <span>Workspace</span>
-            <ChevronRight size={14} />
-            <strong>Research Desk</strong>
-          </div>
-          <div className="toolbar-tools">
-            <button
-              aria-keyshortcuts="Control+k Meta+k"
-              className="search-button"
-              onClick={showLauncher}
-            >
-              <Search size={15} />
-              <span className="search-label">Search workspace</span>
-              <kbd aria-hidden="true">⌘ / Ctrl K</kbd>
-            </button>
-            <button
-              className="icon-button theme"
-              aria-label="Switch color theme"
-              title="Switch color theme"
-              onClick={toggleTheme}
-            >
-              <Sun className="sun" size={18} />
-              <Moon className="moon" size={18} />
-            </button>
-            <span className="demo">
-              <FlaskConical size={12} />
-              DEMO DATA
+    <WorkspaceShell
+      currentRoute="/"
+      routeLabel="Research Desk"
+      modeLabel={report?.mode ?? "DEMO DATA"}
+      backendLabel={backendConnected ? "Live API connected" : "Demo fixture mode"}
+      skipTarget="#desk"
+      skipLabel="Skip to Research Desk"
+      reportSections={reportSections}
+      activeSection={active}
+      onNavigateSection={navigateSection}
+    >
+      <div className="vintage-bar" aria-label="Data vintage and provider status">
+        {backendConnected && sourceStatus ? (
+          <>
+            <span className="vintage-pill">
+              Atlas: {sourceStatus.documents_total} version(s) ·{" "}
+              {sourceStatus.synthetic_documents_count} synthetic ·{" "}
+              {sourceStatus.genuine_documents_count} genuine
             </span>
+            {sourceStatus.unknown_publication_time_count > 0 && (
+              <span className="vintage-pill warn">
+                {sourceStatus.unknown_publication_time_count} unknown publication
+                time
+              </span>
+            )}
+            {unhealthyProviders.map((prov) => (
+              <Link
+                key={prov.provider_id}
+                href="/evidence#sources"
+                className={`vintage-pill ${
+                  prov.status === "unavailable" ? "err" : "warn"
+                }`}
+              >
+                <AlertTriangle size={12} />
+                {prov.provider_id}: {prov.status}
+                {prov.last_error_code ? ` (${prov.last_error_code})` : ""}
+              </Link>
+            ))}
+          </>
+        ) : (
+          <span className="vintage-pill warn">
+            {backendError
+              ? "Backend unreachable — showing Phase 2 synthetic fixture (DEMO DATA)"
+              : "Phase 2 synthetic fixture (DEMO DATA)"}
+          </span>
+        )}
+      </div>
+
+      <div id="desk" tabIndex={-1}>
+        <form action="/" method="get" className="selection">
+          <div className="field">
+            <label htmlFor="company">Company</label>
+            <select id="company" name="company" defaultValue={company}>
+              {companies.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
           </div>
-        </header>
-        <div id="desk" tabIndex={-1}>
-          <form action="/" method="get" className="selection">
-            <div className="field">
-              <label htmlFor="company">Company</label>
-              <select id="company" name="company" defaultValue={company}>
-                {companies.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
+          <div className="field">
+            <label htmlFor="as-of">As-of date</label>
+            <input
+              id="as-of"
+              type="date"
+              name="date"
+              required
+              defaultValue={date}
+            />
+          </div>
+          <button className="apply" type="submit">
+            Open report <ArrowRight size={15} />
+          </button>
+        </form>
+
+        {backendConnected && (
+          <details className="run-creator" open={!report || running || !!runError}>
+            <summary>Create live Council report (SSE)</summary>
+            <form onSubmit={startCouncilRun} className="control-bar">
+              <div className="field grow">
+                <label htmlFor="council-question">Research question</label>
+                <input
+                  id="council-question"
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="council-scope">Scope</label>
+                <select
+                  id="council-scope"
+                  value={runScope}
+                  onChange={(e) =>
+                    setRunScope(
+                      e.target.value as "Consolidated" | "Standalone",
+                    )
+                  }
+                >
+                  <option value="Consolidated">Consolidated</option>
+                  <option value="Standalone">Standalone</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="council-cutoff-mode">Cutoff mode</label>
+                <select
+                  id="council-cutoff-mode"
+                  value={runCutoffMode}
+                  onChange={(e) =>
+                    setRunCutoffMode(e.target.value as "replay" | "public")
+                  }
+                >
+                  <option value="replay">replay</option>
+                  <option value="public">public</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="council-provider-mode">Provider mode</label>
+                <select
+                  id="council-provider-mode"
+                  value={providerMode}
+                  onChange={(e) =>
+                    setProviderMode(
+                      e.target.value as
+                        | "auto"
+                        | "fixture_only"
+                        | "live_required",
+                    )
+                  }
+                >
+                  <option value="auto">auto</option>
+                  <option value="fixture_only">fixture_only</option>
+                  <option value="live_required">live_required</option>
+                </select>
+              </div>
+              <button className="apply" type="submit" disabled={running}>
+                <Play size={14} />
+                {running ? "Running…" : "Start Council run"}
+              </button>
+            </form>
+            {streamNotice && (
+              <p className="muted" role="status" style={{ marginTop: 10 }}>
+                {streamNotice}
+                {createdRunId && (
+                  <>
+                    {" "}
+                    <Link
+                      href={`/council?run=${encodeURIComponent(createdRunId)}`}
+                      className="text-action"
+                      style={{ display: "inline-flex", marginTop: 0 }}
+                    >
+                      Inspect in Council
+                    </Link>
+                  </>
+                )}
+              </p>
+            )}
+            {runError && (
+              <div className="alert-box error" role="alert">
+                <strong className="rejected">Council run did not publish: </strong>
+                {runError}
+              </div>
+            )}
+            {streamEvents.length > 0 && (
+              <ol
+                className="stage-list"
+                aria-label="Council progress events"
+              >
+                {streamEvents.map((ev) => (
+                  <li key={ev.event_id} className="stage-item">
+                    <span className="mono">#{ev.sequence}</span>
+                    <span>
+                      <strong>{ev.stage}</strong> · {ev.detail}
+                    </span>
+                    <span className="mono muted">{ev.status}</span>
+                  </li>
                 ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="as-of">As-of date</label>
-              <input
-                id="as-of"
-                type="date"
-                name="date"
-                required
-                defaultValue={date}
-              />
-            </div>
-            <button className="apply" type="submit">
-              Open report <ArrowRight size={15} />
-            </button>
-          </form>
-          {report ? (
-            <div className="reading-layout">
+              </ol>
+            )}
+          </details>
+        )}
+
+        {report ? (
+          <div className="reading-layout">
+            <div>
               <Report
                 report={report}
                 date={date}
                 onInspect={() => openInspector("finding-citation")}
               />
-              {inspecting ? (
-                <Evidence
-                  modal={compact}
-                  report={report}
-                  onClose={closeInspector}
-                />
-              ) : (
-                <SourceOverview
-                  report={report}
-                  onInspect={() => openInspector("source-citation")}
-                />
+              {backendConnected && activeRun && (
+                <section
+                  className="report"
+                  style={{ paddingTop: 0 }}
+                  aria-label="Council and Vault links"
+                >
+                  <div className="card">
+                    <h3>Council synthesis & Vault lineage</h3>
+                    {report.disagreementSummary && (
+                      <p className="muted">{report.disagreementSummary}</p>
+                    )}
+                    <p className="mono muted" style={{ fontSize: 12 }}>
+                      Run {activeRun.run_id} · Execution{" "}
+                      {report.executionMode ?? "fixture_only"} · Vault{" "}
+                      {vaultLatestVersion > 1
+                        ? `v${vaultLatestVersion} available (v1 parent shown at cutoff)`
+                        : report.version}
+                    </p>
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: 12,
+                        marginTop: 12,
+                      }}
+                    >
+                      <Link
+                        href={`/council?run=${encodeURIComponent(activeRun.run_id)}`}
+                        className="secondary-btn"
+                      >
+                        View synthesis &amp; arguments
+                      </Link>
+                      <Link
+                        href={`/shocklab?report=${encodeURIComponent(report.id)}`}
+                        className="secondary-btn"
+                      >
+                        Compare versions ({vaultLatestVersion > 1 ? `v${vaultLatestVersion}` : "v1"})
+                      </Link>
+                      <Link
+                        href={`/evidence?company=${encodeURIComponent(report.companyId)}`}
+                        className="secondary-btn"
+                      >
+                        Inspect facts &amp; lineage
+                      </Link>
+                    </div>
+                  </div>
+                </section>
               )}
             </div>
-          ) : (
-            <section className="empty-report">
-              <BookOpen size={24} />
-              <h1>
-                {error ? "Check report selection" : "No report at this cutoff"}
-              </h1>
-              <p className="muted">
-                {error ||
-                  "This workspace had no eligible report for the selected company by the end of this date in India."}
-              </p>
+            {inspecting ? (
+              <Evidence
+                modal={compact}
+                report={report}
+                onClose={closeInspector}
+              />
+            ) : (
+              <SourceOverview
+                report={report}
+                onInspect={() => openInspector("source-citation")}
+              />
+            )}
+          </div>
+        ) : (
+          <section className="empty-report">
+            <h1>
+              {error ? "Check report selection" : "No report at this cutoff"}
+            </h1>
+            <p className="muted">
+              {error ||
+                "This workspace had no eligible published report for the selected company by the end of this date in India."}
+            </p>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 16 }}>
               <Link className="text-action" href="/">
                 Open default demo report <ArrowRight size={15} />
               </Link>
-            </section>
-          )}
-        </div>
-      </main>
-      <dialog
-        className="command"
-        onKeyDown={keepTabInDialog}
-        ref={launcher}
-        aria-labelledby="search-heading"
-      >
-        <div className="pane-title">
-          <h2 id="search-heading">Find in workspace</h2>
-          <button
-            aria-label="Close search"
-            className="icon-button close"
-            onClick={() => launcher.current?.close()}
-          >
-            <X size={18} />
-          </button>
-        </div>
-        <input
-          aria-label="Search destinations"
-          placeholder="Search this report…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && matches[0]) navigate(matches[0].id);
-            if (e.key === "ArrowDown")
-              launcher.current
-                ?.querySelector<HTMLButtonElement>(".command-result")
-                ?.focus();
-          }}
-        />
-        {matches.length ? (
-          matches.map(({ id, name, Icon }) => (
-            <button
-              className="command-result"
-              key={id}
-              onClick={() => navigate(id)}
-              onKeyDown={(e) => {
-                const sibling =
-                  e.key === "ArrowDown"
-                    ? e.currentTarget.nextElementSibling
-                    : e.key === "ArrowUp"
-                      ? e.currentTarget.previousElementSibling
-                      : null;
-                if (sibling instanceof HTMLElement) {
-                  e.preventDefault();
-                  sibling.focus();
-                }
-              }}
-            >
-              <Icon size={16} />
-              {name}
-              <CornerDownLeft size={14} />
-            </button>
-          ))
-        ) : (
-          <p className="muted">No matching destinations.</p>
+              {backendConnected && (
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={() => router.refresh()}
+                >
+                  <RefreshCw size={14} /> Refresh
+                </button>
+              )}
+            </div>
+          </section>
         )}
-      </dialog>
-    </div>
+      </div>
+    </WorkspaceShell>
   );
 }

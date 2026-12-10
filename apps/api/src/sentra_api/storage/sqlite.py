@@ -5,6 +5,7 @@ import sqlite3
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -29,6 +30,21 @@ from sentra_api.contracts.atlas import (
 )
 
 SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS shock_events (
+    event_id TEXT PRIMARY KEY,
+    report_id TEXT NOT NULL REFERENCES research_reports(report_id),
+    idempotency_key TEXT NOT NULL,
+    request_json TEXT NOT NULL,
+    event_json TEXT NOT NULL,
+    UNIQUE(report_id, idempotency_key)
+);
+CREATE TABLE IF NOT EXISTS vault_revisions (
+    report_id TEXT NOT NULL REFERENCES research_reports(report_id),
+    version INTEGER NOT NULL CHECK(version > 1),
+    event_id TEXT NOT NULL UNIQUE REFERENCES shock_events(event_id),
+    snapshot_json TEXT NOT NULL,
+    PRIMARY KEY(report_id, version)
+);
 CREATE TABLE IF NOT EXISTS issuers (
     company_id TEXT PRIMARY KEY,
     legal_name TEXT NOT NULL,
@@ -318,12 +334,17 @@ class SentraRepository:
     """Typed SQLite data access layer owning transactional Atlas persistence."""
 
     def __init__(self, db_path: Path) -> None:
+        self._transaction: ContextVar[sqlite3.Connection | None] = ContextVar("transaction", default=None)
         self._db_path = db_path
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         self.initialize()
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
+        active = self._transaction.get()
+        if active is not None:
+            yield active
+            return
         conn = sqlite3.connect(self._db_path, timeout=10.0)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
@@ -337,6 +358,21 @@ class SentraRepository:
             raise
         finally:
             conn.close()
+
+    @contextmanager
+    def write_transaction(self) -> Iterator[sqlite3.Connection]:
+        """Share a transaction with nested repository calls in this execution context."""
+        active = self._transaction.get()
+        if active is not None:
+            yield active
+            return
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            token = self._transaction.set(conn)
+            try:
+                yield conn
+            finally:
+                self._transaction.reset(token)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:

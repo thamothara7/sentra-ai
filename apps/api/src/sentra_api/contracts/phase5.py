@@ -153,6 +153,7 @@ class CreateResearchRunRequest(BaseModel):
     call_budget: int = Field(default=6, ge=1, le=10)
     idempotency_key: str | None = None
     stop_after_stage: Literal["bull", "bear", "skeptic", "judge"] | None = None
+    async_execution: bool = False
 
     @field_validator("company_id", "question")
     @classmethod

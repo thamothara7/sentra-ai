@@ -1,12 +1,16 @@
+export type DataMode = "DEMO DATA" | "GENUINE FILING" | "MIXED";
+
 export interface SourceDocument {
   id: string;
   version: string;
   title: string;
   issuer: string;
-  scope: "Consolidated";
+  scope: "Consolidated" | "Standalone";
   publishedAt: string;
   observedAt: string;
   usage: string;
+  sourceUrl?: string | null;
+  excerptRestricted?: boolean;
 }
 
 export interface FinancialCell {
@@ -14,12 +18,13 @@ export interface FinancialCell {
   column: string;
   periodEnd: string;
   value: number;
+  excerptRestricted?: boolean;
 }
 
 export interface GrowthReceipt {
   id: string;
   formulaVersion: string;
-  unit: "₹ crore";
+  unit: string;
   previous: FinancialCell;
   current: FinancialCell;
   percentage: number;
@@ -37,15 +42,26 @@ export type RevenueFinding =
 
 export interface ResearchReport {
   id: string;
+  runId?: string;
   companyId: string;
   version: string;
-  mode: "DEMO DATA";
+  mode: DataMode;
+  executionMode?: "fixture_only" | "authorized_live";
+  question?: string;
+  executiveSummary?: string;
+  disagreementSummary?: string;
   document: SourceDocument;
   revenue: RevenueFinding;
-  profitability: { claimId: string; status: "insufficient"; reason: string };
+  profitability: {
+    claimId: string;
+    status: "insufficient";
+    reason: string;
+    neededEvidence?: string;
+  };
 }
 
 export const number = (value: number) => value.toLocaleString("en-IN");
+
 export function dateLabel(date: string) {
   return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
@@ -66,4 +82,13 @@ export function timestampLabel(timestamp: string) {
       timeZone: "Asia/Kolkata",
     }).format(new Date(timestamp)) + " IST"
   );
+}
+
+export function todayIstDate(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }

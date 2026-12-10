@@ -43,7 +43,7 @@ export function Evidence({
           {report.version}
         </span>
         <h3>Revenue growth</h3>
-        <span className="demo">DEMO DATA</span>
+        <span className="demo">{report.mode}</span>
       </div>
       {revenue.status === "supported" ? (
         <>
@@ -101,6 +101,12 @@ export function Evidence({
               <strong>= {number(revenue.receipt.percentage)}%</strong>
             </div>
             <p className="formula-id">{revenue.receipt.formulaVersion}</p>
+            {(revenue.receipt.previous.excerptRestricted ||
+              revenue.receipt.current.excerptRestricted) && (
+              <p className="muted">
+                Source excerpt display is restricted by provider rights; verified figures and cell locators remain inspectable.
+              </p>
+            )}
           </section>
         </>
       ) : (
@@ -138,6 +144,12 @@ export function Evidence({
             <dt>Usage</dt>
             <dd>{document.usage}</dd>
           </div>
+          {document.sourceUrl && (
+            <div>
+              <dt>Source URL</dt>
+              <dd>{document.sourceUrl}</dd>
+            </div>
+          )}
         </dl>
       </section>
     </>

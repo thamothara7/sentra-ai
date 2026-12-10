@@ -16,6 +16,7 @@ from sentra_api.api.routes import (
     research,
     shield,
     sources,
+    vault,
     verifier,
 )
 from sentra_api.atlas.parsers import MalformedDocumentError
@@ -25,6 +26,7 @@ from sentra_api.config import SentraSettings
 from sentra_api.contracts.api import ErrorDetailResponse
 from sentra_api.council.service import InvalidRunResumeError
 from sentra_api.storage.sqlite import IdempotencyConflictError
+from sentra_api.vault.service import VaultNotFound
 
 
 def create_app(
@@ -104,6 +106,11 @@ def create_app(
         body = ErrorDetailResponse(error_code="invalid_run_resume", message=str(exc))
         return JSONResponse(status_code=code, content=body.model_dump(mode="json"))
 
+    @app.exception_handler(VaultNotFound)
+    async def vault_missing(_request: Request, exc: VaultNotFound) -> JSONResponse:
+        return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+    app.include_router(vault.router)
     app.include_router(health.router)
     app.include_router(sources.router)
     app.include_router(imports.router)

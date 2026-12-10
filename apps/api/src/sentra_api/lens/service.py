@@ -135,7 +135,23 @@ class LensService:
             facts.extend(doc_facts)
             scoped_passages.extend(self._repo.list_passages_for_document(doc.document_version_id))
 
-        facts.sort(key=lambda f: (f.period_end, f.locator.page, f.locator.table, f.fact_id))
+        doc_rank = {
+            doc.document_version_id: (
+                (doc.published_at or doc.created_at).astimezone(UTC),
+                doc.version_number,
+                doc.observed_at.astimezone(UTC),
+            )
+            for doc in eligible_docs
+        }
+        facts.sort(
+            key=lambda f: (
+                f.period_end,
+                doc_rank.get(f.document_version_id, (datetime.min.replace(tzinfo=UTC), 0, datetime.min.replace(tzinfo=UTC))),
+                f.locator.page,
+                f.locator.table,
+                f.fact_id,
+            )
+        )
 
         query_tokens = _tokenize(request.question)
         ranked_raw = _score_okapi_bm25(

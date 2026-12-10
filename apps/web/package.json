@@ -11,7 +11,9 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:shocklab": "playwright test --config playwright.shocklab.config.ts",
+    "test:fullstack": "playwright test --config playwright.shocklab.config.ts integration/fullstack.spec.ts"
   },
   "dependencies": {
     "geist": "1.9.2",

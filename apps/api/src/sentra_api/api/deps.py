@@ -20,6 +20,7 @@ from sentra_api.storage.phase4_repo import Phase4Repository
 from sentra_api.storage.phase5_repo import Phase5Repository
 from sentra_api.storage.phase6_repo import Phase6Repository
 from sentra_api.storage.sqlite import SentraRepository
+from sentra_api.vault.service import VaultService
 from sentra_api.verifier.service import VerifierService
 
 
@@ -36,6 +37,7 @@ class SentraServices:
     verifier: VerifierService
     council: CouncilService
     forecast: ForecastService
+    vault: VaultService
     risk: RiskService
     atlas: AtlasImportService
     fetcher: RemoteSourceFetcher
@@ -51,7 +53,7 @@ def build_services(
     phase5_repo = Phase5Repository(repo)
     phase6_repo = Phase6Repository(repo)
     blobs = BlobStore(cfg.raw_store_dir)
-    shield = ShieldService(repo=repo, phase4_repo=phase4_repo)
+    shield = ShieldService(repo=repo, phase4_repo=phase4_repo, blobs=blobs)
     lens = LensService(repo=repo, phase4_repo=phase4_repo)
     verifier = VerifierService(repo=repo, phase4_repo=phase4_repo)
     live_model = OpenAICompatibleProvider(
@@ -87,6 +89,7 @@ def build_services(
         council=council,
         forecast=forecast,
         risk=risk,
+        vault=VaultService(repo, phase4_repo, phase5_repo, verifier, risk, atlas, shield),
         atlas=atlas,
         fetcher=fetcher,
     )
