@@ -4,20 +4,18 @@ services:
     runtime: docker
     dockerfilePath: ./apps/api/Dockerfile
     dockerContext: .
-    plan: starter
+    # Free tier requires no credit card and re-seeds synthetic demo data on cold boot.
+    # For persistent SQLite across restarts, switch to plan: starter and attach a disk at /var/data.
+    plan: free
     healthCheckPath: /health
-    disk:
-      name: sentra-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: SENTRA_API_ACCESS_TOKEN
         generateValue: true
       - key: SENTRA_DATA_DIR
-        value: /var/data
+        value: /tmp/sentra-data
       - key: SENTRA_AUTO_SEED_DEMO
         value: "true"
       - key: SENTRA_AUTO_SEED_PRICES
         value: "true"
       - key: SENTRA_CORS_ORIGINS
-        sync: false
+        value: ""

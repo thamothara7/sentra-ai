@@ -274,6 +274,11 @@ Audited the backend (`apps/api`) and frontend (`apps/web`) against `UX_FLOWS.md`
 | Seeded `uvicorn` (`SENTRA_AUTO_SEED_DEMO=true`, `SENTRA_AUTO_SEED_PRICES=true`) + `cd apps/web && npm run test:shocklab` | 10 passed (`10.9s`) across desktop (`1440×900`) and phone (`390×844`), including ShockLab reload/quarantine checks, `fullstack.spec.ts` (colon-id cell audit submission, Feed Quarantine review, Vault `v1` vs `v2` diff), and zero Axe violations or horizontal overflow. |
 | Auth-enabled `uvicorn` (`SENTRA_API_ACCESS_TOKEN` set) + direct `curl /api/companies` + `SENTRA_BACKEND_ACCESS_TOKEN=... playwright test --config playwright.shocklab.config.ts integration/api-auth.spec.ts` | Unauthenticated direct API request returned `401`; 6 passed (`1.3s`) across desktop and phone via proxy, SSR, and ShockLab server actions. |
 
+### Submission media & deployment blueprint update — December 10, 2026
+
+- Recorded live seeded walkthrough video (`docs/demo/sentra-demo.mp4`, 39.44s, 1440×810 H.264, `1.6M`) via Playwright + `ffmpeg` and 12 desktop (`1440×810`) screenshots under `docs/screenshots/submission/`.
+- Switched `render.yaml` default Blueprint compute from paid `plan: starter` + attached `disk` to `plan: free` with `SENTRA_DATA_DIR=/tmp/sentra-data` (and `SENTRA_CORS_ORIGINS=""`) so free-tier Blueprint deployment requires no billing card while seeding demo filings and prices on boot. Updated `apps/api/Dockerfile` `HEALTHCHECK` to follow `${PORT:-8000}` and pre-create writable `/var/data` and `/tmp/sentra-data`, and excluded `docs/demo` and `docs/screenshots` in `.dockerignore`.
+
 ## Remaining validation
 
 - Obtain the official revised PromptWaves handbook to check submission fields and judging criteria.

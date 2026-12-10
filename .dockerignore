@@ -6,6 +6,8 @@ apps/web/test-results
 apps/web/playwright-report
 apps/api/.venv
 apps/api/data
+docs/demo
+docs/screenshots
 **/__pycache__
 .pytest_cache
 .mypy_cache

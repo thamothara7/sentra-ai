@@ -6,7 +6,7 @@ Sentra is a financial research workspace under development for Indian company di
 
 1. Follow one example through the nine engines in [Architecture](docs/ARCHITECTURE.md).
 2. Read the [product requirements](docs/PRODUCT.md), [design brief](docs/DESIGN.md), [source registry](docs/DATA_SOURCES.md) and [security design](docs/SECURITY.md).
-3. View the [Research Desk and ShockLab wireframes](docs/WIREFRAMES.md), [user journeys](docs/UX_FLOWS.md), [component inventory](docs/COMPONENTS.md), [interface audit](docs/UI_AUDIT.md) and [submission review](docs/SUBMISSION.md).
+3. View the [Research Desk and ShockLab wireframes](docs/WIREFRAMES.md), [user journeys](docs/UX_FLOWS.md), [component inventory](docs/COMPONENTS.md), [interface audit](docs/UI_AUDIT.md), [submission review](docs/SUBMISSION.md), [demo walkthrough video](docs/demo/sentra-demo.mp4), and [workspace screenshots](docs/screenshots/submission/).
 4. Use the [phase prompts](docs/CODEX_PLAYBOOK.md) one at a time. Check [implementation status](docs/PROGRESS.md) before starting a phase.
 
 ## Run the Research Desk
@@ -34,7 +34,7 @@ When the backend is offline, Research Desk (`/`) falls back cleanly to the Phase
 
 When `apps/web` is deployed on Vercel alone, `SENTRA_API_ORIGIN` is unset and defaults to `http://127.0.0.1:8000` (unreachable inside Vercel serverless functions), so Research Desk shows `"Backend unreachable"` and falls back to the Phase 2 synthetic fixture. Because Sentra persists SQLite runs, Vault versions, and SSE event streams across requests, host `apps/api` on a stateful container runtime rather than stateless serverless functions:
 
-1. Deploy `apps/api` using [apps/api/Dockerfile](apps/api/Dockerfile) or [render.yaml](render.yaml) (with a persistent disk mounted at `/var/data`, `SENTRA_DATA_DIR=/var/data`, `SENTRA_AUTO_SEED_DEMO=true`, and optional `SENTRA_AUTO_SEED_PRICES=true` for demo data). The Render blueprint generates `SENTRA_API_ACCESS_TOKEN`.
+1. Deploy `apps/api` using [apps/api/Dockerfile](apps/api/Dockerfile) or [render.yaml](render.yaml). By default `render.yaml` uses Render's `free` plan with `SENTRA_DATA_DIR=/tmp/sentra-data`, `SENTRA_AUTO_SEED_DEMO=true`, and `SENTRA_AUTO_SEED_PRICES=true` (no credit card required; ephemeral SQLite re-seeds on cold boot), and auto-generates `SENTRA_API_ACCESS_TOKEN`. For persistent SQLite across restarts on Starter/paid plans, switch to `plan: starter`, mount a disk at `/var/data`, and set `SENTRA_DATA_DIR=/var/data`. If Render rejects Docker builds or requires billing in your workspace, create a **Python 3** free service (`Root Directory: apps/api`, build `pip install uv && uv sync --frozen --no-dev`, start `.venv/bin/uvicorn sentra_api.main:app --host 0.0.0.0 --port $PORT`, `SENTRA_DATA_DIR=/tmp/sentra-data`) or deploy `apps/api/Dockerfile` on Koyeb / Railway / Hugging Face Spaces.
 2. In your Vercel project settings for `apps/web`, set `SENTRA_API_ORIGIN=https://<your-deployed-api-host>` and `SENTRA_BACKEND_ACCESS_TOKEN` to the same value as the API's `SENTRA_API_ACCESS_TOKEN`, then redeploy. The token is attached by the server-side proxy and is not sent to browser code. If configuring services manually, use the same randomly generated token of at least 32 non-whitespace characters on both services.
 3. For local two-container execution, set `SENTRA_API_ACCESS_TOKEN` in your shell and run `docker compose up --build` using [compose.yaml](compose.yaml). Compose passes the value to the API and its server-side web proxy.
 
