@@ -188,3 +188,26 @@ class FactReviewRecord(BaseModel):
 class FactReviewResponse(BaseModel):
     fact: FinancialFact
     review: FactReviewRecord
+
+
+FeedEventKind = Literal["import", "shield", "shock", "run", "fact_review"]
+
+
+class FeedItem(BaseModel):
+    item_id: str
+    kind: FeedEventKind
+    company_id: str | None = None
+    title: str
+    disposition: str
+    reason: str
+    sentiment_polarity: str | None = None
+    document_version_id: str | None = None
+    run_id: str | None = None
+    report_id: str | None = None
+    occurred_at: datetime
+
+
+class FeedResponse(BaseModel):
+    total: int
+    quarantined_count: int
+    items: list[FeedItem]

@@ -1,6 +1,7 @@
 """The published benchmark matches a rerun of its labelled API cases."""
 
 from fastapi.testclient import TestClient
+
 from sentra_api.api.app import create_app
 from sentra_api.config import SentraSettings
 from sentra_api.evaluation.sentrabench import evaluate

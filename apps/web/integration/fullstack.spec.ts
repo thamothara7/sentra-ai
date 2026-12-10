@@ -84,6 +84,10 @@ test("full-stack journey: company selection, SSE report creation with Last-Event
   await page.getByRole("button", { name: "Detailed IDs" }).click();
   await expect(page.getByText(/pct_growth_v1/i).first()).toBeVisible();
   await page.getByRole("button", { name: "Standard" }).click();
+  await page.getByRole("button", { name: "தமிழ்" }).click();
+  await expect(page.getByText(/தமிழ் விளக்கம்:/)).toBeVisible();
+  await expect(page.getByText("20%", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /தமிழ் \(EN fallback\)/ }).click();
 
   // 4. Citation inspection backed by live /api/evidence/{fact_id}
   const citationBtn = page.getByRole("button", {
@@ -174,6 +178,59 @@ test("full-stack journey: company selection, SSE report creation with Last-Event
   );
   const ovAxe = await new AxeBuilder({ page }).analyze();
   expect(ovAxe.violations.map((v) => v.id)).toEqual([]);
+
+  await page.goto("/companies");
+  await expect(page.getByRole("heading", { name: "Company Workspaces" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open workspace" }).first()).toBeVisible();
+  await expect(page.locator("html")).toHaveJSProperty(
+    "scrollWidth",
+    page.viewportSize()!.width,
+  );
+  const companiesAxe = await new AxeBuilder({ page }).analyze();
+  expect(companiesAxe.violations.map((v) => v.id)).toEqual([]);
+
+  await page.goto("/companies/company-a-synthetic");
+  await expect(page.getByRole("region", { name: "Company filings table" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Company dated metrics table" })).toBeVisible();
+  await expect(page.locator("html")).toHaveJSProperty(
+    "scrollWidth",
+    page.viewportSize()!.width,
+  );
+  const companyDetailAxe = await new AxeBuilder({ page }).analyze();
+  expect(companyDetailAxe.violations.map((v) => v.id)).toEqual([]);
+
+  await page.goto("/feed");
+  await expect(page.getByRole("heading", { name: "Intelligence Feed" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Intelligence feed table" })).toBeVisible();
+  await expect(page.locator("html")).toHaveJSProperty(
+    "scrollWidth",
+    page.viewportSize()!.width,
+  );
+  const feedAxe = await new AxeBuilder({ page }).analyze();
+  expect(feedAxe.violations.map((v) => v.id)).toEqual([]);
+
+  await page.goto("/feed?quarantinedOnly=true");
+  await expect(page.getByRole("heading", { name: "Intelligence Feed" })).toBeVisible();
+  await expect(page.locator("html")).toHaveJSProperty(
+    "scrollWidth",
+    page.viewportSize()!.width,
+  );
+  const quarantineAxe = await new AxeBuilder({ page }).analyze();
+  expect(quarantineAxe.violations.map((v) => v.id)).toEqual([]);
+
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { name: "Workspace Settings" })).toBeVisible();
+  await page.getByRole("button", { name: "Save preferences" }).click();
+  await expect(page.getByText(/Preferences saved/i)).toBeVisible();
+  await page.getByRole("button", { name: "Reset defaults" }).click();
+  await expect(page.getByText(/Restored default settings/i)).toBeVisible();
+  await expect(page.getByText("SENTRA_API_ORIGIN")).toBeVisible();
+  await expect(page.locator("html")).toHaveJSProperty(
+    "scrollWidth",
+    page.viewportSize()!.width,
+  );
+  const settingsAxe = await new AxeBuilder({ page }).analyze();
+  expect(settingsAxe.violations.map((v) => v.id)).toEqual([]);
 
   await page.goto("/bench");
   await expect(page.getByRole("heading", { name: "SentraBench", exact: true })).toBeVisible();

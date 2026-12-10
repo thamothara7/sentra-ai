@@ -16,6 +16,8 @@ from sentra_api.contracts.api import (
     CompanySummary,
     FactReviewRecord,
     FactReviewRequest,
+    FeedEventKind,
+    FeedItem,
     ImportEventSummary,
     SourceStatusItem,
 )
@@ -1042,6 +1044,145 @@ class SentraRepository:
                 )
                 for r in rows
             ]
+
+    def list_intelligence_feed(
+        self,
+        *,
+        company_id: str | None = None,
+        kind: FeedEventKind | None = None,
+        quarantined_only: bool = False,
+        limit: int = 100,
+    ) -> list[FeedItem]:
+        items: list[FeedItem] = []
+        with self._connect() as conn:
+            if kind in (None, "shield"):
+                rows = conn.execute(
+                    "SELECT * FROM shield_decisions"
+                    + (" WHERE company_id = ?" if company_id else ""),
+                    (company_id,) if company_id else (),
+                ).fetchall()
+                for r in rows:
+                    items.append(
+                        FeedItem(
+                            item_id=f"shield:{r['decision_id']}",
+                            kind="shield",
+                            company_id=r["company_id"],
+                            title=f"Shield {r['decision']} · {r['reason_code']}",
+                            disposition=r["decision"],
+                            reason=r["reason_detail"],
+                            sentiment_polarity=r["sentiment_polarity"],
+                            document_version_id=r["document_version_id"],
+                            occurred_at=datetime.fromisoformat(r["decided_at"]),
+                        )
+                    )
+
+            if kind in (None, "shock"):
+                s_rows = conn.execute(
+                    """
+                    SELECT se.event_id, se.report_id, se.event_json, rr.company_id
+                    FROM shock_events se
+                    JOIN research_reports rr ON rr.report_id = se.report_id
+                    """
+                    + (" WHERE rr.company_id = ?" if company_id else ""),
+                    (company_id,) if company_id else (),
+                ).fetchall()
+                for r in s_rows:
+                    ev = json.loads(r["event_json"])
+                    shield_dec = ev.get("shield_decision") or {}
+                    items.append(
+                        FeedItem(
+                            item_id=f"shock:{r['event_id']}",
+                            kind="shock",
+                            company_id=r["company_id"],
+                            title=f"ShockLab {ev['outcome']} · v{ev['parent_version']}"
+                            + (f" → v{ev['new_version']}" if ev.get("new_version") else ""),
+                            disposition=ev["outcome"],
+                            reason=ev["reason"],
+                            sentiment_polarity=shield_dec.get("sentiment_polarity"),
+                            document_version_id=shield_dec.get("document_version_id"),
+                            report_id=r["report_id"],
+                            occurred_at=datetime.fromisoformat(ev["created_at"]),
+                        )
+                    )
+
+            if kind in (None, "import"):
+                i_rows = conn.execute(
+                    "SELECT * FROM import_events"
+                    + (" WHERE company_id = ?" if company_id else ""),
+                    (company_id,) if company_id else (),
+                ).fetchall()
+                for r in i_rows:
+                    items.append(
+                        FeedItem(
+                            item_id=f"import:{r['event_id']}",
+                            kind="import",
+                            company_id=r["company_id"],
+                            title=f"Atlas import · {r['outcome']}",
+                            disposition=r["outcome"],
+                            reason=r["detail"],
+                            document_version_id=r["document_version_id"],
+                            occurred_at=datetime.fromisoformat(r["created_at"]),
+                        )
+                    )
+
+            if kind in (None, "run"):
+                r_rows = conn.execute(
+                    "SELECT * FROM council_runs"
+                    + (" WHERE company_id = ?" if company_id else ""),
+                    (company_id,) if company_id else (),
+                ).fetchall()
+                for r in r_rows:
+                    items.append(
+                        FeedItem(
+                            item_id=f"run:{r['run_id']}",
+                            kind="run",
+                            company_id=r["company_id"],
+                            title=f"Council run · {r['status']}",
+                            disposition=r["status"],
+                            reason=r["error_message"] or r["question"],
+                            run_id=r["run_id"],
+                            report_id=r["report_id"],
+                            occurred_at=datetime.fromisoformat(r["updated_at"]),
+                        )
+                    )
+
+            if kind in (None, "fact_review"):
+                f_rows = conn.execute(
+                    "SELECT * FROM fact_reviews"
+                    + (" WHERE company_id = ?" if company_id else ""),
+                    (company_id,) if company_id else (),
+                ).fetchall()
+                for r in f_rows:
+                    items.append(
+                        FeedItem(
+                            item_id=f"fact_review:{r['review_id']}",
+                            kind="fact_review",
+                            company_id=r["company_id"],
+                            title=f"Fact audit · {r['review_outcome']}",
+                            disposition=r["review_outcome"],
+                            reason=f"{r['fact_id']} ({r['expected_currency']} {r['expected_unit_scale']}): {r['review_notes']}",
+                            document_version_id=r["document_version_id"],
+                            occurred_at=datetime.fromisoformat(r["reviewed_at"]),
+                        )
+                    )
+
+        if quarantined_only:
+            items = [
+                item
+                for item in items
+                if item.disposition
+                in {
+                    "quarantined",
+                    "rejected",
+                    "rejected_malformed",
+                    "rejected_unauthorized",
+                    "rejected_candidate",
+                    "failed",
+                    "insufficient_evidence",
+                }
+            ]
+        items.sort(key=lambda item: item.occurred_at, reverse=True)
+        return items[:limit]
 
     def list_companies(self) -> list[CompanySummary]:
         with self._connect() as conn:

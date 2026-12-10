@@ -10,6 +10,7 @@ import {
 import {
   Activity,
   BookOpen,
+  Building2,
   ChevronRight,
   CornerDownLeft,
   FileSearch,
@@ -19,8 +20,10 @@ import {
   Menu,
   Moon,
   PanelLeftClose,
+  Radio,
   Scale,
   Search,
+  Settings,
   ShieldAlert,
   Sun,
   TrendingUp,
@@ -41,12 +44,15 @@ interface WorkspaceShellProps {
   currentRoute:
     | "/"
     | "/overview"
+    | "/companies"
     | "/council"
     | "/evidence"
+    | "/feed"
     | "/forecast"
     | "/risk"
     | "/shocklab"
-    | "/bench";
+    | "/bench"
+    | "/settings";
   routeLabel: string;
   modeLabel?: string;
   backendLabel?: string;
@@ -65,12 +71,15 @@ const ROUTES: {
 }[] = [
   { href: "/overview", name: "Overview", Icon: LayoutDashboard },
   { href: "/", name: "Research Desk", Icon: BookOpen },
+  { href: "/companies", name: "Companies", Icon: Building2 },
   { href: "/council", name: "AI Council", Icon: Users },
   { href: "/evidence", name: "Evidence & Graph", Icon: FileSearch },
+  { href: "/feed", name: "Intelligence Feed", Icon: Radio },
   { href: "/forecast", name: "Forecast", Icon: TrendingUp },
   { href: "/risk", name: "Risk Lab", Icon: Scale },
   { href: "/shocklab", name: "ShockLab", Icon: Activity },
   { href: "/bench", name: "SentraBench", Icon: FlaskConical },
+  { href: "/settings", name: "Settings", Icon: Settings },
 ];
 
 function sectionIcon(kind: ReportSectionLink["icon"]): LucideIcon {

@@ -10,7 +10,12 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Evidence } from "./evidence";
-import { Report, SourceOverview, type ReadingMode } from "./report";
+import {
+  Report,
+  SourceOverview,
+  type ExplanationLanguage,
+  type ReadingMode,
+} from "./report";
 import { WorkspaceShell, type ReportSectionLink } from "./workspace-shell";
 import type { ResearchReport } from "@/lib/research";
 import {
@@ -44,6 +49,23 @@ function subscribeCompact(notify: () => void) {
   return () => media.removeEventListener("change", notify);
 }
 
+function subscribePrefs(notify: () => void) {
+  window.addEventListener("storage", notify);
+  window.addEventListener("sentra-prefs", notify);
+  return () => {
+    window.removeEventListener("storage", notify);
+    window.removeEventListener("sentra-prefs", notify);
+  };
+}
+
+function readStoredPref(key: string, fallback: string): string {
+  try {
+    return localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function ResearchDesk({
   companies,
   company,
@@ -60,7 +82,22 @@ export function ResearchDesk({
 }: DeskProps) {
   const router = useRouter();
   const [inspecting, setInspecting] = useState(false);
-  const [readingMode, setReadingMode] = useState<ReadingMode>("standard");
+  const storedReadingMode = useSyncExternalStore(
+    subscribePrefs,
+    () => readStoredPref("sentra-reading-mode", "standard") as ReadingMode,
+    () => "standard" as ReadingMode,
+  );
+  const storedLanguage = useSyncExternalStore(
+    subscribePrefs,
+    () => readStoredPref("sentra-language", "en") as ExplanationLanguage,
+    () => "en" as ExplanationLanguage,
+  );
+  const [readingModeOverride, setReadingModeOverride] =
+    useState<ReadingMode | null>(null);
+  const [languageOverride, setLanguageOverride] =
+    useState<ExplanationLanguage | null>(null);
+  const readingMode = readingModeOverride ?? storedReadingMode;
+  const language = languageOverride ?? storedLanguage;
   const [active, setActive] = useState("finding");
   const compact = useSyncExternalStore(
     subscribeCompact,
@@ -422,7 +459,21 @@ export function ResearchDesk({
                 report={report}
                 date={date}
                 readingMode={readingMode}
-                onReadingModeChange={setReadingMode}
+                onReadingModeChange={(mode) => {
+                  setReadingModeOverride(mode);
+                  try {
+                    localStorage.setItem("sentra-reading-mode", mode);
+                    window.dispatchEvent(new Event("sentra-prefs"));
+                  } catch {}
+                }}
+                language={language}
+                onLanguageChange={(lang) => {
+                  setLanguageOverride(lang);
+                  try {
+                    localStorage.setItem("sentra-language", lang);
+                    window.dispatchEvent(new Event("sentra-prefs"));
+                  } catch {}
+                }}
                 onInspect={() => openInspector("finding-citation")}
               />
               {backendConnected && activeRun && (

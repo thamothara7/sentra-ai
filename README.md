@@ -19,15 +19,16 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Next.js. When the FastAPI backend (`SENTRA_API_ORIGIN`, default `http://127.0.0.1:8000`) is running, the workspace connects **Overview** (`/overview`), Research Desk (`/`), **AI Council** (`/council`), **Evidence & Graph** (`/evidence`), **Forecast** (`/forecast`), **Risk Lab** (`/risk`), **ShockLab** (`/shocklab`) and **SentraBench** (`/bench`) to the typed API via `/api/backend/*`, driving run progress from persisted SSE events (`/api/research/runs/{run_id}/events` with `Last-Event-ID` reconnect) and surfacing provider errors and data vintage.
+Open the local URL printed by Next.js. When the FastAPI backend (`SENTRA_API_ORIGIN`, default `http://127.0.0.1:8000`) is running, the workspace connects **Overview** (`/overview`), Research Desk (`/`), **Companies** (`/companies` and `/companies/[companyId]`), **AI Council** (`/council`), **Evidence & Graph** (`/evidence`), **Intelligence Feed** (`/feed` and `/feed?quarantinedOnly=true`), **Forecast** (`/forecast`), **Risk Lab** (`/risk`), **ShockLab** (`/shocklab`), **SentraBench** (`/bench`), and **Settings** (`/settings`) to the typed API via `/api/backend/*`, driving run progress from persisted SSE events (`/api/research/runs/{run_id}/events` with `Last-Event-ID` reconnect) and surfacing provider errors and data vintage.
 
 When the backend is offline, Research Desk (`/`) falls back cleanly to the Phase 2 local fixture provider (`DEMO DATA`, Company A and Company B on `2026-05-21`). Activate **View revenue growth evidence** to inspect the FY25 and FY26 cells, then expand **Cell references** for their identifiers and period ends. Close the inspector to return to the finding. [Fixture provider](apps/web/lib/fixture-provider.ts)
 
-### Screens still using fixtures or deferred
+### Screens still using fixtures or external dependencies
 
 - **Research Desk (`/`) offline fallback & `fixture_only` Council**: Uses synthetic `DEMO DATA` when FastAPI is unavailable or when external LLM credentials (`SENTRA_MODEL_BASE_URL`, `SENTRA_MODEL_API_KEY`) are not configured.
 - **Forecast (`/forecast`) & Risk Lab (`/risk`)**: Support importing labelled `DEMO DATA` synthetic prices (`Load synthetic prices`) until a licensed market price feed is configured.
-- **Deferred screens**: Dedicated **Company Workspace** (`/companies/[id]`), full **Intelligence Feed**, and persistent backend **Settings** (theme preference currently persists in browser `localStorage`; Plain-language vs Detailed IDs reading mode toggles live on Research Desk).
+- **Settings (`/settings`) & reading modes**: Theme (`dark` / `light`), reading mode (`Standard` / `Plain language` / `Detailed IDs`), and Tamil explanation toggle (`தமிழ்` with English fallback disclosure) persist in browser `localStorage` and share identical numbers, qualifiers, versions, and citations; server-backed user profile sync awaits multi-user auth.
+- **External providers & remote hosting**: Live SEC EDGAR ingestion requires `SENTRA_SEC_USER_AGENT`, live LLM Council calls require `SENTRA_MODEL_*` credentials, and remote deployment requires hosting `apps/api` on a stateful Python host and setting `SENTRA_API_ORIGIN` on the web host.
 
 ## Deploy frontend + stateful FastAPI backend (Vercel + Docker/Render)
 

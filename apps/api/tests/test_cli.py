@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from pytest import CaptureFixture
+
 from sentra_api.cli import main
 
 

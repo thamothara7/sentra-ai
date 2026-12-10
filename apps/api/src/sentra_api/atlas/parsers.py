@@ -167,15 +167,19 @@ def _detect_row_unit(
     """Override statement-wide money units for explicit non-monetary rows."""
     label = re.sub(r"\s+", " ", row_label).lower()
     currency, _, _ = table_unit
+    symbol = {"INR": "₹", "USD": "$", "EUR": "€"}.get(currency, currency)
     if re.search(r"\b(earnings|dividend|book value|net asset value) per (equity )?share\b", label):
-        symbol = {"INR": "₹", "USD": "$", "EUR": "€"}.get(currency, currency)
         return currency, "per_share", f"{symbol} per share"
     if re.search(r"\b(number of (equity )?shares|weighted average number of (equity )?shares)\b", label):
         return "NONE", "shares", "shares"
     if "%" in label or "per cent" in label or "percent" in label:
         return "NONE", "percent", "%"
-    if "(times)" in label or "(x)" in label:
+    if "(times)" in label or "(x)" in label or re.search(r"\b(ratio|multiple)\b", label):
         return "NONE", "times", "×"
+    if re.search(r"\b(in lakhs?|lakhs?)\b", label):
+        return currency, "lakh", f"{symbol} lakh"
+    if re.search(r"\b(in crores?|crores?)\b", label):
+        return currency, "crore", f"{symbol} crore"
     return table_unit
 
 

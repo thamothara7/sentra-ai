@@ -39,9 +39,11 @@ export interface CompanySummary {
   display_name: string;
   ticker: string | null;
   exchange: string | null;
-  documents_count: number;
-  latest_published_at: string | null;
-  latest_observed_at: string | null;
+  document_versions_count: number;
+  facts_count: number;
+  scopes: string[];
+  has_synthetic_data: boolean;
+  has_genuine_data: boolean;
 }
 
 export interface PermissionMatrix {
@@ -78,8 +80,16 @@ export interface DocumentVersionRecord {
   permissions: PermissionMatrix;
 }
 
-export interface CompanyDetailResponse extends CompanySummary {
+export interface CompanyDetailResponse {
+  company_id: string;
+  legal_name: string;
+  display_name: string;
+  ticker: string | null;
+  exchange: string | null;
+  cik: string | null;
+  cin: string | null;
   documents: DocumentVersionRecord[];
+  facts_count: number;
 }
 
 export interface FactLocator {
@@ -547,6 +557,26 @@ export interface FactReviewRecord {
 export interface FactReviewResponse {
   fact: FinancialFactRecord;
   review: FactReviewRecord;
+}
+
+export interface FeedItemRecord {
+  item_id: string;
+  kind: "import" | "shield" | "shock" | "run" | "fact_review";
+  company_id: string | null;
+  title: string;
+  disposition: string;
+  reason: string;
+  sentiment_polarity: string | null;
+  document_version_id: string | null;
+  run_id: string | null;
+  report_id: string | null;
+  occurred_at: string;
+}
+
+export interface FeedResponse {
+  total: number;
+  quarantined_count: number;
+  items: FeedItemRecord[];
 }
 
 export class ApiClientError extends Error {

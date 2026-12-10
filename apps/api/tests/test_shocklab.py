@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+
 from sentra_api.api.app import create_app
 from sentra_api.config import SentraSettings
 

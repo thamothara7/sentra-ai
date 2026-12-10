@@ -214,6 +214,26 @@ Fact-level policy currently treats `is_hand_checked` as the evidence review sign
 
 Note: Local Docker daemon was not running in this environment (`Cannot connect to the Docker daemon`), so container images from `Dockerfile` / `compose.yaml` were not executed locally, and live cloud deployment (`SENTRA_API_ORIGIN` on Vercel) requires deploying `apps/api` to a stateful host such as Render and setting `SENTRA_API_ORIGIN` in Vercel.
 
+## 2026-12-10 — Company Workspace, Intelligence Feed & Quarantine, Settings, Tamil fallback, and unit hardening
+
+Completed the remaining locally implementable workspace screens, feed aggregation API, Tamil explanation fallback, and unit/unknown-fact guards:
+
+- Added `GET /api/feed` (`company_id`, `kind`, `quarantined_only`, `limit`) in `apps/api/src/sentra_api/api/routes/feed.py` and `list_intelligence_feed` in `storage/sqlite.py` (backed by new `FeedItem` / `FeedResponse` contracts in `contracts/api.py`) aggregating `import`, `shield`, `shock`, `run`, and `fact_review` events in reverse chronological order.
+- Added `/companies` and `/companies/[companyId]` (`apps/web/app/companies/`), `/feed` and `/feed?quarantinedOnly=true` (`apps/web/app/feed/page.tsx`), and `/settings` (`apps/web/app/settings/`) to `apps/web`, added `/companies`, `/feed`, and `/settings` links to `WorkspaceShell` (`apps/web/components/workspace-shell.tsx`), synced TypeScript types in `apps/web/lib/sentra-api.ts`, and added a `Re-run Council` link on ShockLab `full_rerun_required` events (`apps/web/app/shocklab/page.tsx`).
+- Added a Tamil explanation mode toggle (`தமிழ்` / English fallback disclosure) and synced `localStorage` preferences (`sentra-theme`, `sentra-reading-mode`, `sentra-language`) across Settings and `ResearchDesk` (`apps/web/components/report.tsx`, `apps/web/components/research-desk.tsx`) without changing numbers, qualifiers, versions, or citations.
+- Hardened `_detect_row_unit` in `apps/api/src/sentra_api/atlas/parsers.py` for `ratio` / `multiple` (`NONE`, `times`, `×`) and row-level `in lakhs` / `in crores` scale overrides, rejected `UNKNOWN` currency or `unknown` `unit_scale` in `shield/fact_policy.py` and `verifier/service.py`, and added regression tests in `apps/api/tests/test_feed_and_company.py`.
+- Updated `README.md` to reflect `/companies`, `/feed`, `/settings`, and remaining external dependencies (`SENTRA_SEC_USER_AGENT`, `SENTRA_MODEL_*`, licensed market prices, remote hosting).
+
+| Verification | Observed result |
+| --- | --- |
+| `cd apps/api && .venv/bin/ruff check --fix . && .venv/bin/ruff check .` | Passed (`All checks passed!` after fixing 10 existing `I001` import-order warnings in `apps/api/tests/*.py`). |
+| `cd apps/api && .venv/bin/mypy src tests` | Passed (`Success: no issues found in 80 source files`). |
+| `cd apps/api && .venv/bin/pytest -v` | 41 passed, 1 warning (`StarletteDeprecationWarning`) in `2.39s`, covering new `tests/test_feed_and_company.py`. |
+| `cd apps/api && PYTHONPATH=src .venv/bin/python -m sentra_api.evaluation.sentrabench --output /tmp/sentra-phase12-sentrabench.json` | Passed (`17/17` cases, `0` failed, `latency_ms_total: 174.663`, `external_model_calls: 0`). |
+| `cd apps/api && uv build --out-dir /tmp/sentra-phase12-dist` | Built `sentra_api-0.1.0-py3-none-any.whl` (115K) and `sentra_api-0.1.0.tar.gz` (141K). |
+| `cd apps/web && npm run lint && npm run typecheck && npx next build --webpack && npm run test:e2e` | Passed; compiled all 12 page routes plus `/api/backend/[...path]` and passed all 6 Phase 2 offline Playwright tests (`3.7s`). |
+| Seeded `uvicorn` (`SENTRA_AUTO_SEED_DEMO=true`, `SENTRA_AUTO_SEED_PRICES=true`) + `cd apps/web && npm run test:shocklab` | 4 passed (`8.8s`) across desktop (`1440×900`) and phone (`390×844`), covering Tamil fallback toggle, `/companies`, `/companies/company-a-synthetic`, `/feed`, `/feed?quarantinedOnly=true`, `/settings`, `/overview`, reading modes, `/evidence`, `/council`, `/forecast`, `/risk`, `/shocklab`, and `/bench` with zero Axe violations and zero horizontal overflow. |
+
 ## Remaining validation
 
 - Obtain the official revised PromptWaves handbook to check submission fields and judging criteria.

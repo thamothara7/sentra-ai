@@ -479,6 +479,8 @@ class VerifierService:
         if len(unit_pairs) > 1:
             return False, f"Inconsistent units across cited facts: {sorted(unit_pairs)}."
         currency, scale = next(iter(unit_pairs))
+        if currency.upper() == "UNKNOWN" or scale.lower() == "unknown":
+            return False, "Cited facts have unknown currency or unit scale."
         if candidate.claimed_unit:
             norm = _normalize_unit_text(candidate.claimed_unit)
             if norm is None or norm != (currency, scale):

@@ -9,22 +9,28 @@ import type { ResearchReport } from "@/lib/research";
 import { dateLabel, number } from "@/lib/research";
 
 export type ReadingMode = "standard" | "plain" | "detailed";
+export type ExplanationLanguage = "en" | "ta";
 
 export function Report({
   report,
   date,
   readingMode = "standard",
   onReadingModeChange,
+  language = "en",
+  onLanguageChange,
   onInspect,
 }: {
   report: ResearchReport;
   date: string;
   readingMode?: ReadingMode;
   onReadingModeChange?: (mode: ReadingMode) => void;
+  language?: ExplanationLanguage;
+  onLanguageChange?: (lang: ExplanationLanguage) => void;
   onInspect: () => void;
 }) {
   const { revenue, document } = report;
   const receipt = revenue.status === "supported" ? revenue.receipt : null;
+  const isTamil = language === "ta";
   return (
     <article className="report" aria-labelledby="report-title">
       <div className="report-heading">
@@ -34,40 +40,63 @@ export function Report({
         </div>
         <h1 id="report-title">Annual performance</h1>
         <p className="muted">
-          {document.scope} accounts <span aria-hidden="true">·</span> As of{" "}
-          {dateLabel(date)}
+          {document.scope} accounts{" "}
+          {isTamil ? "· ஒருங்கிணைந்த கணக்குகள் " : ""}
+          <span aria-hidden="true">·</span> As of {dateLabel(date)}
         </p>
-        {onReadingModeChange && (
+        {(onReadingModeChange || onLanguageChange) && (
           <div
             role="group"
-            aria-label="Reading mode"
+            aria-label="Reading mode and language"
             style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}
           >
-            {(
-              [
-                ["standard", "Standard"],
-                ["plain", "Plain language"],
-                ["detailed", "Detailed IDs"],
-              ] as const
-            ).map(([mode, label]) => (
+            {onReadingModeChange &&
+              (
+                [
+                  ["standard", "Standard"],
+                  ["plain", "Plain language"],
+                  ["detailed", "Detailed IDs"],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className="secondary-btn"
+                  aria-pressed={readingMode === mode}
+                  style={{
+                    height: 30,
+                    fontSize: 12,
+                    borderColor:
+                      readingMode === mode ? "var(--accent)" : undefined,
+                    color: readingMode === mode ? "var(--accent)" : undefined,
+                  }}
+                  onClick={() => onReadingModeChange(mode)}
+                >
+                  {label}
+                </button>
+              ))}
+            {onLanguageChange && (
               <button
-                key={mode}
                 type="button"
                 className="secondary-btn"
-                aria-pressed={readingMode === mode}
+                aria-pressed={isTamil}
                 style={{
                   height: 30,
                   fontSize: 12,
-                  borderColor:
-                    readingMode === mode ? "var(--accent)" : undefined,
-                  color: readingMode === mode ? "var(--accent)" : undefined,
+                  borderColor: isTamil ? "var(--accent)" : undefined,
+                  color: isTamil ? "var(--accent)" : undefined,
                 }}
-                onClick={() => onReadingModeChange(mode)}
+                onClick={() => onLanguageChange(isTamil ? "en" : "ta")}
               >
-                {label}
+                {isTamil ? "தமிழ் (EN fallback)" : "தமிழ்"}
               </button>
-            ))}
+            )}
           </div>
+        )}
+        {isTamil && (
+          <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
+            தமிழ் விளக்கம்: {document.scope} கணக்குகளில் வருவாய் வளர்ச்சி (ஆதரிக்கப்பட்ட கணக்கீடு) மற்றும் லாபத்தன்மை கேள்வி காட்டப்பட்டுள்ளன. மூல ஆவண உரையும் எண்களும் ஆங்கிலத்தில் (English fallback) மாற்றமின்றி காட்டப்படுகின்றன.
+          </p>
         )}
         {readingMode === "plain" && (
           <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
@@ -90,7 +119,9 @@ export function Report({
         aria-labelledby="finding-title"
       >
         <div className="section-title">
-          <h2 id="finding-title">Revenue growth</h2>
+          <h2 id="finding-title">
+            {isTamil ? "Revenue growth · வருவாய் வளர்ச்சி" : "Revenue growth"}
+          </h2>
           <span className={receipt ? "status supported" : "status review"}>
             {receipt ? <Check size={14} /> : <CircleAlert size={14} />}
             {receipt ? "Supported calculation" : "Insufficient evidence"}

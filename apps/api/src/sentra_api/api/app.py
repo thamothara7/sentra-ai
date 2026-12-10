@@ -14,6 +14,7 @@ from sentra_api.api.routes import (
     companies,
     evaluation,
     evidence,
+    feed,
     graph,
     health,
     imports,
@@ -150,4 +151,5 @@ def create_app(
     app.include_router(research.router)
     app.include_router(analytics.router)
     app.include_router(evaluation.router)
+    app.include_router(feed.router)
     return app

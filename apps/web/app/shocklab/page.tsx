@@ -161,6 +161,18 @@ export default async function ShockLab({
                         {e.rerun_scope && e.rerun_scope !== "none" && (
                           <p className="mono muted" style={{ fontSize: 12 }}>
                             Rerun scope: {e.rerun_scope}
+                            {e.rerun_scope === "full_rerun_required" && (
+                              <>
+                                {" · "}
+                                <Link
+                                  href={`/council?company=${encodeURIComponent(latest.company_id)}`}
+                                  className="text-action"
+                                  style={{ display: "inline-flex", marginTop: 0 }}
+                                >
+                                  Re-run Council
+                                </Link>
+                              </>
+                            )}
                           </p>
                         )}
                         {e.after && e.before && (
