@@ -8,6 +8,7 @@ from sentra_api.api.deps import build_services
 from sentra_api.api.routes import (
     analytics,
     companies,
+    evaluation,
     evidence,
     graph,
     health,
@@ -122,4 +123,5 @@ def create_app(
     app.include_router(graph.router)
     app.include_router(research.router)
     app.include_router(analytics.router)
+    app.include_router(evaluation.router)
     return app

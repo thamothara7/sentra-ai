@@ -151,6 +151,13 @@ test("full-stack journey: company selection, SSE report creation with Last-Event
   const evAxe = await new AxeBuilder({ page }).analyze();
   expect(evAxe.violations.map((v) => v.id)).toEqual([]);
 
+  await page.goto("/bench");
+  await expect(page.getByRole("heading", { name: "SentraBench", exact: true })).toBeVisible();
+  await expect(page.getByText("17 of 17 cases passed")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Benchmark case results table" })).toContainText("growth-supported");
+  const benchAxe = await new AxeBuilder({ page }).analyze();
+  expect(benchAxe.violations.map((v) => v.id)).toEqual([]);
+
   // 7. Inspect Forecast Research (load synthetic prices + verify calibration & Brier)
   await page.goto("/forecast");
   await expect(

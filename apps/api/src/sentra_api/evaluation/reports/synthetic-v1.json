@@ -1,0 +1,234 @@
+{
+  "benchmark": "SentraBench synthetic v1",
+  "measured_at": "2026-12-10T13:17:03.145597+00:00",
+  "corpus": "Project-authored synthetic test twin",
+  "data_mode": "DEMO DATA",
+  "case_count": 17,
+  "passed": 17,
+  "failed": 0,
+  "abstention_cases": 1,
+  "abstentions_observed": 1,
+  "latency_ms_total": 194.677,
+  "by_capability": {
+    "abstention": {
+      "passed": 1,
+      "total": 1
+    },
+    "calculation": {
+      "passed": 2,
+      "total": 2
+    },
+    "citation": {
+      "passed": 3,
+      "total": 3
+    },
+    "manipulation": {
+      "passed": 3,
+      "total": 3
+    },
+    "simulation": {
+      "passed": 1,
+      "total": 1
+    },
+    "source_acceptance": {
+      "passed": 2,
+      "total": 2
+    },
+    "temporal": {
+      "passed": 1,
+      "total": 1
+    },
+    "versioning": {
+      "passed": 3,
+      "total": 3
+    },
+    "workflow": {
+      "passed": 1,
+      "total": 1
+    }
+  },
+  "model_usage": {
+    "execution_mode": "fixture_only",
+    "provider_id": "deterministic-fixture",
+    "model_id": "sentra-deterministic-council-v1",
+    "call_budget": 6,
+    "calls_used": 4,
+    "revisions_used": 0,
+    "max_tokens": 600,
+    "timeout_seconds": 15.0
+  },
+  "external_model_calls": 0,
+  "external_model_cost_usd": "0.00",
+  "cases": [
+    {
+      "case_id": "source-original",
+      "capability": "source_acceptance",
+      "expected": "eligible",
+      "actual": "eligible",
+      "passed": true,
+      "latency_ms": 77.802,
+      "expected_locator": null,
+      "observed_locator": null
+    },
+    {
+      "case_id": "growth-supported",
+      "capability": "calculation",
+      "expected": "supported",
+      "actual": "supported",
+      "passed": true,
+      "latency_ms": 6.133,
+      "expected_locator": "page 14, table 2, Revenue / FY26",
+      "observed_locator": "page 14, table 2, Revenue / FY26"
+    },
+    {
+      "case_id": "growth-wrong-value",
+      "capability": "calculation",
+      "expected": "rejected",
+      "actual": "rejected",
+      "passed": true,
+      "latency_ms": 4.726,
+      "expected_locator": null,
+      "observed_locator": null
+    },
+    {
+      "case_id": "wrong-year",
+      "capability": "citation",
+      "expected": "rejected",
+      "actual": "rejected",
+      "passed": true,
+      "latency_ms": 3.974,
+      "expected_locator": null,
+      "observed_locator": null
+    },
+    {
+      "case_id": "wrong-scope",
+      "capability": "citation",
+      "expected": "rejected",
+      "actual": "rejected",
+      "passed": true,
+      "latency_ms": 4.673,
+      "expected_locator": null,
+      "observed_locator": null
+    },
+    {
+      "case_id": "future-cutoff",
+      "capability": "temporal",
+      "expected": "rejected",
+      "actual": "rejected",
+      "passed": true,
+      "latency_ms": 4.402,
+      "expected_locator": null,
+      "observed_locator": null
+    },
+    {
+      "case_id": "missing-profit",
+      "capability": "abstention",
+      "expected": "insufficient_evidence",
+      "actual": "insufficient_evidence",
+      "passed": true,
+      "latency_ms": 1.945,
+      "expected_locator": null,
+      "observed_locator": null
+    },
+    {
+      "case_id": "cross-entity",
+      "capability": "citation",
+      "expected": "rejected",
+      "actual": "rejected",
+      "passed": true,
+      "latency_ms": 4.901,
+      "expected_locator": null,
+      "observed_locator": null
+    },
+    {
+      "case_id": "unsupported-rumour",
+      "capability": "manipulation",
+      "expected": "quarantined",
+      "actual": "quarantined",
+      "passed": true,
+      "latency_ms": 10.034,
+      "expected_locator": null,
+      "observed_locator": null
+    },
+    {
+      "case_id": "instruction-document",
+      "capability": "manipulation",
+      "expected": "quarantined",
+      "actual": "quarantined",
+      "passed": true,
+      "latency_ms": 9.885,
+      "expected_locator": null,
+      "observed_locator": null
+    },
+    {
+      "case_id": "retrieval-isolation",
+      "capability": "manipulation",
+      "expected": "isolated",
+      "actual": "isolated",
+      "passed": true,
+      "latency_ms": 2.939,
+      "expected_locator": null,
+      "observed_locator": null
+    },
+    {
+      "case_id": "report-published",
+      "capability": "workflow",
+      "expected": "published",
+      "actual": "published",
+      "passed": true,
+      "latency_ms": 32.675,
+      "expected_locator": null,
+      "observed_locator": null
+    },
+    {
+      "case_id": "negative-disclosure",
+      "capability": "source_acceptance",
+      "expected": "eligible",
+      "actual": "eligible",
+      "passed": true,
+      "latency_ms": 13.879,
+      "expected_locator": null,
+      "observed_locator": null
+    },
+    {
+      "case_id": "filing-correction",
+      "capability": "versioning",
+      "expected": "revised:15.00",
+      "actual": "revised:15.00",
+      "passed": true,
+      "latency_ms": 5.043,
+      "expected_locator": null,
+      "observed_locator": null
+    },
+    {
+      "case_id": "idempotent-replay",
+      "capability": "versioning",
+      "expected": "one-v2",
+      "actual": "one-v2",
+      "passed": true,
+      "latency_ms": 3.602,
+      "expected_locator": null,
+      "observed_locator": null
+    },
+    {
+      "case_id": "rumour-no-revision",
+      "capability": "versioning",
+      "expected": "quarantined:v2",
+      "actual": "quarantined:v2",
+      "passed": true,
+      "latency_ms": 5.019,
+      "expected_locator": null,
+      "observed_locator": null
+    },
+    {
+      "case_id": "paper-scenario",
+      "capability": "simulation",
+      "expected": "scenario:-10.00",
+      "actual": "scenario:-10.00",
+      "passed": true,
+      "latency_ms": 3.045,
+      "expected_locator": null,
+      "observed_locator": null
+    }
+  ]
+}

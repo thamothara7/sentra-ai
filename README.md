@@ -6,7 +6,7 @@ Sentra is a financial research workspace under development for Indian company di
 
 1. Follow one example through the nine engines in [Architecture](docs/ARCHITECTURE.md).
 2. Read the [product requirements](docs/PRODUCT.md), [design brief](docs/DESIGN.md), [source registry](docs/DATA_SOURCES.md) and [security design](docs/SECURITY.md).
-3. View the [Research Desk and ShockLab wireframes](docs/WIREFRAMES.md), [user journeys](docs/UX_FLOWS.md), [component inventory](docs/COMPONENTS.md) and [interface audit](docs/UI_AUDIT.md).
+3. View the [Research Desk and ShockLab wireframes](docs/WIREFRAMES.md), [user journeys](docs/UX_FLOWS.md), [component inventory](docs/COMPONENTS.md), [interface audit](docs/UI_AUDIT.md) and [submission review](docs/SUBMISSION.md).
 4. Use the [phase prompts](docs/CODEX_PLAYBOOK.md) one at a time. Check [implementation status](docs/PROGRESS.md) before starting a phase.
 
 ## Run the Research Desk
@@ -19,7 +19,7 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Next.js. When the FastAPI backend (`SENTRA_API_ORIGIN`, default `http://127.0.0.1:8000`) is running, the workspace connects Research Desk (`/`), **AI Council** (`/council`), **Evidence & Graph** (`/evidence`), **Forecast** (`/forecast`), **Risk Lab** (`/risk`), and **ShockLab** (`/shocklab`) to the typed API via `/api/backend/*`, driving run progress from persisted SSE events (`/api/research/runs/{run_id}/events` with `Last-Event-ID` reconnect) and surfacing provider errors and data vintage.
+Open the local URL printed by Next.js. When the FastAPI backend (`SENTRA_API_ORIGIN`, default `http://127.0.0.1:8000`) is running, the workspace connects Research Desk (`/`), **AI Council** (`/council`), **Evidence & Graph** (`/evidence`), **Forecast** (`/forecast`), **Risk Lab** (`/risk`), **ShockLab** (`/shocklab`) and **SentraBench** (`/bench`) to the typed API via `/api/backend/*`, driving run progress from persisted SSE events (`/api/research/runs/{run_id}/events` with `Last-Event-ID` reconnect) and surfacing provider errors and data vintage.
 
 When the backend is offline, Research Desk (`/`) falls back cleanly to the Phase 2 local fixture provider (`DEMO DATA`, Company A and Company B on `2026-05-21`). Activate **View revenue growth evidence** to inspect the FY25 and FY26 cells, then expand **Cell references** for their identifiers and period ends. Close the inspector to return to the finding. [Fixture provider](apps/web/lib/fixture-provider.ts)
 
@@ -27,7 +27,7 @@ When the backend is offline, Research Desk (`/`) falls back cleanly to the Phase
 
 - **Research Desk (`/`) offline fallback & `fixture_only` Council**: Uses synthetic `DEMO DATA` when FastAPI is unavailable or when external LLM credentials (`SENTRA_MODEL_BASE_URL`, `SENTRA_MODEL_API_KEY`) are not configured.
 - **Forecast (`/forecast`) & Risk Lab (`/risk`)**: Support importing labelled `DEMO DATA` synthetic prices (`Load synthetic prices`) until a licensed market price feed is configured.
-- **Deferred screens**: **Overview**, **Company Workspace**, full **Intelligence Feed**, **SentraBench** (Phase 10), and persistent **Settings** (theme preference currently persists in browser `localStorage`).
+- **Deferred screens**: **Overview**, **Company Workspace**, full **Intelligence Feed**, and persistent **Settings** (theme preference currently persists in browser `localStorage`).
 
 ## Verify the frontend
 
@@ -91,6 +91,17 @@ Start the web app in a second terminal using the Research Desk instructions abov
 The version and event endpoints are documented under **Vault and ShockLab** in FastAPI's `/docs`. Automatic revisions currently cover a single verified revenue-growth claim. Other report shapes go to review. Genuine filing corrections require an independently sourced, matching checked cell. Source identity and permissions come from operator-provided manifests. The demo is designed for a local installation.
 
 With the seeded API running, execute `npm run build` (or `npx next build --webpack` in environments blocking child-process loopback sockets) and `npm run test:shocklab` in `apps/web` to reproduce both the ShockLab and full-stack (`fullstack.spec.ts`) desktop and phone journeys (`npm run test:fullstack` runs `fullstack.spec.ts` alone). Each browser test creates fresh synthetic research runs.
+
+## Run SentraBench
+
+The `/bench` screen and `GET /api/evaluation/sentrabench` show the committed, measured [synthetic benchmark report](apps/api/src/sentra_api/evaluation/reports/synthetic-v1.json). Recompute its 17 hand-labelled API cases from the repository root:
+
+```sh
+PYTHONPATH=apps/api/src apps/api/.venv/bin/python -m sentra_api.evaluation.sentrabench \
+  --output apps/api/src/sentra_api/evaluation/reports/synthetic-v1.json
+```
+
+The runner exits with a failure status when a case's decision or exact cited locator differs from its expected result. It uses a temporary database and the project-authored synthetic filing. [Submission review and demo script](docs/SUBMISSION.md)
 
 ### Sources, providers, and limitations
 

@@ -132,7 +132,26 @@ Reviewed all six running full-stack screens at 1440×900, 1280×800, 768×1024 a
 
 Backend Ruff and mypy passed, 35 Pytest tests passed, frontend lint, type checking and production build passed, 6 Research Desk browser tests and 4 full-stack and ShockLab browser tests passed. The 24 route/viewport axe scans reported zero violations. Native browser zoom and assistive technology sessions remain unverified. The named Impeccable and Vercel design skills were unavailable here.
 
-## Next work
+## Phase 10 — December 10, 2026
 
-- **Phase 10 (SentraBench and submission)**: Hand-labelled Indian financial evaluation suite, metrics/latency/cost reporting, demo script, and submission review.
-- **Open dependencies**: Operator contact email (`SENTRA_SEC_USER_AGENT`) for live SEC EDGAR Infosys 6-K ingestion, external model credentials for live Council runs, genuine historical price feed permissions, and the official revised hackathon handbook.
+Added SentraBench as a reproducible synthetic evaluation runner, a committed measured JSON report, `GET /api/evaluation/sentrabench` and the `/bench` workspace page. The suite exercises 17 labelled decisions through FastAPI's normal routes, including exact page 14/table 2/FY26 locator matching, calculation rejection, missing-evidence abstention, cross-entity and cutoff rejection, rumour and instruction quarantine, valid negative disclosure acceptance, retrieval isolation, report publication, correction, idempotent replay and paper scenario.
+
+The recorded local sample passed 17/17 cases with 1/1 expected abstention. The sum of measured case latencies was 194.677 ms. Council made 4 deterministic fixture calls and 0 external model calls, so measured external model charges were $0.00. These figures describe a controlled synthetic INR-crore corpus, not real Indian-filing performance. [SUBMISSION.md](SUBMISSION.md) records the requirement matrix, demo sequence, data limitations and steps requiring the official handbook.
+
+| Verification | Observed result |
+| --- | --- |
+| `PYTHONPATH=apps/api/src apps/api/.venv/bin/python -m sentra_api.evaluation.sentrabench --output apps/api/src/sentra_api/evaluation/reports/synthetic-v1.json` | 17/17 passed, runner exit 0. |
+| Backend Ruff and strict mypy | Passed, 74 source files type-checked. |
+| `apps/api/.venv/bin/pytest -c apps/api/pyproject.toml apps/api/tests -q` | 36 passed, 1 Starlette/httpx deprecation warning. |
+| `cd apps/web && npm run lint && npm run typecheck && npm run build` | Passed. Production build includes `/bench`. |
+| `cd apps/web && npm run test:e2e` | 6 passed. |
+| Seeded API with `cd apps/web && SENTRA_API_ORIGIN=http://127.0.0.1:8187 npm run test:shocklab` | 4 passed, including the SentraBench page in the full-stack desktop and phone journey. |
+| `uv build apps/api --out-dir /tmp/sentra-phase10-dist` | Source distribution and wheel built. The wheel contains the runner and measured JSON artifact. |
+| Chromium screenshot and axe pass on `/bench` | 17 rows shown, zero axe violations and no page overflow at 1440, 390 or 320 CSS pixels. |
+
+## Remaining validation
+
+- Obtain the official revised PromptWaves handbook to check submission fields and judging criteria.
+- Evaluate reviewed genuine Indian filings and permitted market/news data before making real-corpus accuracy or false-positive claims.
+- Configure and measure a live model provider and authorized data feeds if those are part of the final deployment.
+- Verify a deployed URL in a browser before publishing it.

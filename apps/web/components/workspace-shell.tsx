@@ -37,7 +37,7 @@ export interface ReportSectionLink {
 }
 
 interface WorkspaceShellProps {
-  currentRoute: "/" | "/council" | "/evidence" | "/forecast" | "/risk" | "/shocklab";
+  currentRoute: "/" | "/council" | "/evidence" | "/forecast" | "/risk" | "/shocklab" | "/bench";
   routeLabel: string;
   modeLabel?: string;
   backendLabel?: string;
@@ -60,6 +60,7 @@ const ROUTES: {
   { href: "/forecast", name: "Forecast", Icon: TrendingUp },
   { href: "/risk", name: "Risk Lab", Icon: Scale },
   { href: "/shocklab", name: "ShockLab", Icon: Activity },
+  { href: "/bench", name: "SentraBench", Icon: FlaskConical },
 ];
 
 function sectionIcon(kind: ReportSectionLink["icon"]): LucideIcon {
