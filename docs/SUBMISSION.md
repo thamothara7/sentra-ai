@@ -1,6 +1,8 @@
 # Sentra submission review
 
-This review uses the eight product requirements recorded in [PRODUCT.md](PRODUCT.md). The official revised PromptWaves handbook is not in the repository, so judging weights, required submission fields and eligibility still need confirmation from that document.
+This review uses the eight product requirements recorded in [PRODUCT.md](PRODUCT.md). The official revised PromptWaves challenge handbook is absent from the repository and was not available on the public event pages checked. Its judging weights and required submission fields still need confirmation.
+
+The official Devfolio event page describes a 24-hour online hackathon, and its schedule lists the event end at **8:00 PM IST on 10 December 2026**. Those pages provide general event information and a code-of-conduct link. [Official event page](https://promptwaves.devfolio.co/), [official schedule](https://promptwaves.devfolio.co/schedule)
 
 ## Requirement status
 
@@ -44,7 +46,7 @@ The runner exits nonzero when any case differs from its expected decision. It cu
 
 ## Before external submission
 
-- Obtain the official revised handbook and compare every required deliverable and judging criterion to this matrix.
+- Obtain the revised challenge handbook and compare every required deliverable and judging criterion to this matrix. Check the event deadline on the official schedule.
 - Confirm data rights for the intended public deployment. The SEC path needs a valid contact email, and Indian prices/news need licensed sources or clearly labelled demonstration data.
 - Run a reviewed Indian-filing corpus, record citation correctness and mistaken rejection rates, and evaluate live-model cost and latency if live inference is used.
 - Verify a real deployed URL in a browser before adding it to the README. There is no verified deployment URL in this repository.

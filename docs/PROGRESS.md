@@ -152,6 +152,7 @@ The recorded local sample passed 17/17 cases with 1/1 expected abstention. The s
 ## Remaining validation
 
 - Obtain the official revised PromptWaves handbook to check submission fields and judging criteria.
+- The public Devfolio event page and schedule were checked on 10 December. The schedule lists the hackathon end at 8:00 PM IST that day, but the revised financial challenge handbook was unavailable on those pages. [Official event page](https://promptwaves.devfolio.co/), [official schedule](https://promptwaves.devfolio.co/schedule)
 - Evaluate reviewed genuine Indian filings and permitted market/news data before making real-corpus accuracy or false-positive claims.
 - Configure and measure a live model provider and authorized data feeds if those are part of the final deployment.
 - Verify a deployed URL in a browser before publishing it.
