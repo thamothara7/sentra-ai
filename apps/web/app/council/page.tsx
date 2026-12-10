@@ -1,5 +1,6 @@
 import { todayIstDate } from "@/lib/research";
 import {
+  backendOfflineMessage,
   serverApiFetch,
   type CompanySummary,
   type ResearchRunDetailResponse,
@@ -37,8 +38,7 @@ export default async function CouncilPage({
     }
   } catch (err) {
     backendConnected = false;
-    backendError =
-      err instanceof Error ? err.message : "Backend API unavailable";
+    backendError = backendOfflineMessage(err);
   }
 
   return (

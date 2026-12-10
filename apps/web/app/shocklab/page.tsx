@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { todayIstDate } from "@/lib/research";
+import { backendOfflineMessage } from "@/lib/sentra-api";
 import {
   api,
   type Filing,
@@ -45,8 +46,13 @@ export default async function ShockLab({
   searchParams: Promise<{ report?: string }>;
 }) {
   const { report } = await searchParams;
-  const result = await load(report).catch(() => null);
-  const selected = result?.selection;
+  const result = await load(report).catch((err) => ({
+    offline: backendOfflineMessage(err),
+  }));
+  const offlineError =
+    result && "offline" in result ? result.offline : null;
+  const loaded = result && !("offline" in result) ? result : null;
+  const selected = loaded?.selection;
   const latest = selected?.versions.at(-1);
   const defaultDate = todayIstDate();
 
@@ -55,7 +61,7 @@ export default async function ShockLab({
       currentRoute="/shocklab"
       routeLabel="ShockLab"
       modeLabel={latest?.data_mode ?? "DEMO DATA"}
-      backendLabel={result ? "Vault & ShockLab" : "Backend offline"}
+      backendLabel={loaded ? "Vault & ShockLab" : "Backend offline"}
       skipLabel="Skip to Market Shock Lab"
     >
       <div id="main-content" tabIndex={-1} className="shock-page">
@@ -63,18 +69,19 @@ export default async function ShockLab({
           ← Research Desk
         </Link>
         <h1>Market Shock Lab</h1>
-        {!result ? (
+        {!loaded ? (
           <p role="alert">
-            Research API unavailable. Check the backend connection and reload.
+            {offlineError ||
+              "Research API unavailable. Check the backend connection and reload."}
           </p>
         ) : (
           <>
-            {result.reports.length > 0 && (
+            {loaded.reports.length > 0 && (
               <form className="shock-select">
                 <label>
                   Published report
                   <select name="report" defaultValue={selected?.id}>
-                    {result.reports.map((run) => (
+                    {loaded.reports.map((run) => (
                       <option key={run.report_id} value={run.report_id!}>
                         {run.company_id} · {run.as_of || "Latest"} ·{" "}
                         {run.report_id}

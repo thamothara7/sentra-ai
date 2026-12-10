@@ -6,6 +6,7 @@ import {
 } from "@/lib/fixture-provider";
 import { todayIstDate, type ResearchReport } from "@/lib/research";
 import {
+  backendOfflineMessage,
   mapApiReportToDeskReport,
   serverApiFetch,
   type CompanySummary,
@@ -57,8 +58,7 @@ export default async function Page({
     apiRuns = runsRes.runs;
   } catch (err) {
     backendConnected = false;
-    backendError =
-      err instanceof Error ? err.message : "Backend API unavailable";
+    backendError = backendOfflineMessage(err);
   }
 
   if (backendConnected && apiCompanies.length > 0) {

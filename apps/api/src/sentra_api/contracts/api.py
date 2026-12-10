@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from sentra_api.contracts.atlas import (
     CutoffMode,
@@ -152,3 +152,39 @@ class ErrorDetailResponse(BaseModel):
     error_code: str
     message: str
     details: dict[str, Any] = Field(default_factory=dict)
+
+
+class FactReviewRequest(BaseModel):
+    """Reviewer audit confirming or rejecting a candidate extracted fact cell."""
+
+    review_outcome: Literal["confirmed_checked", "rejected_candidate"]
+    expected_currency: str
+    expected_unit_scale: str
+    reviewed_by: str
+    review_notes: str
+
+    @field_validator("expected_currency", "expected_unit_scale", "reviewed_by", "review_notes")
+    @classmethod
+    def _non_empty(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("field must not be empty")
+        return cleaned
+
+
+class FactReviewRecord(BaseModel):
+    review_id: str
+    fact_id: str
+    document_version_id: str
+    company_id: str
+    review_outcome: Literal["confirmed_checked", "rejected_candidate"]
+    expected_currency: str
+    expected_unit_scale: str
+    reviewed_by: str
+    review_notes: str
+    reviewed_at: datetime
+
+
+class FactReviewResponse(BaseModel):
+    fact: FinancialFact
+    review: FactReviewRecord

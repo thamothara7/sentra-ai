@@ -14,6 +14,8 @@ from typing import cast
 from sentra_api.contracts.api import (
     CompanyDetailResponse,
     CompanySummary,
+    FactReviewRecord,
+    FactReviewRequest,
     ImportEventSummary,
     SourceStatusItem,
 )
@@ -290,6 +292,19 @@ CREATE TABLE IF NOT EXISTS price_observations (
     UNIQUE(company_id, trade_date, provider)
 );
 
+CREATE TABLE IF NOT EXISTS fact_reviews (
+    review_id TEXT PRIMARY KEY,
+    fact_id TEXT NOT NULL REFERENCES financial_facts(fact_id) ON DELETE CASCADE,
+    document_version_id TEXT NOT NULL REFERENCES document_versions(document_version_id) ON DELETE CASCADE,
+    company_id TEXT NOT NULL REFERENCES issuers(company_id),
+    review_outcome TEXT NOT NULL,
+    expected_currency TEXT NOT NULL,
+    expected_unit_scale TEXT NOT NULL,
+    reviewed_by TEXT NOT NULL,
+    review_notes TEXT NOT NULL,
+    reviewed_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_docs_company ON document_versions(company_id);
 CREATE INDEX IF NOT EXISTS idx_facts_doc ON financial_facts(document_version_id);
 CREATE INDEX IF NOT EXISTS idx_facts_company_metric ON financial_facts(company_id, metric_key);
@@ -328,6 +343,10 @@ def _redact_passage(passage: PassageRecord, permissions: PermissionMatrix) -> Pa
 
 class IdempotencyConflictError(Exception):
     """Raised when an idempotency key is reused with different payload."""
+
+
+class FactReviewUnitMismatchError(Exception):
+    """Raised when a fact review unit expectation differs from the parsed cell."""
 
 
 class SentraRepository:
@@ -932,6 +951,97 @@ class SentraRepository:
             doc = self._row_to_document(doc_row)
             fact = _redact_fact(self._row_to_fact(row), doc.permissions)
             return fact, doc
+
+    def review_fact(
+        self,
+        fact_id: str,
+        payload: FactReviewRequest,
+    ) -> tuple[FinancialFact, FactReviewRecord] | None:
+        found = self.get_fact_with_document(fact_id)
+        if found is None:
+            return None
+        fact, doc = found
+        if (
+            payload.expected_currency != fact.currency
+            or payload.expected_unit_scale != fact.unit_scale
+        ):
+            raise FactReviewUnitMismatchError(
+                f"Unit mismatch for {fact_id}: parsed {fact.currency} {fact.unit_scale}, "
+                f"review expected {payload.expected_currency} {payload.expected_unit_scale}"
+            )
+
+        checked_flag = 1 if payload.review_outcome == "confirmed_checked" else 0
+        now_dt = datetime.now(UTC)
+        review_id = f"frev-{uuid.uuid4().hex[:12]}"
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE financial_facts SET is_hand_checked = ? WHERE fact_id = ?",
+                (checked_flag, fact_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO fact_reviews (
+                    review_id, fact_id, document_version_id, company_id,
+                    review_outcome, expected_currency, expected_unit_scale,
+                    reviewed_by, review_notes, reviewed_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    review_id,
+                    fact_id,
+                    doc.document_version_id,
+                    doc.company_id,
+                    payload.review_outcome,
+                    payload.expected_currency,
+                    payload.expected_unit_scale,
+                    payload.reviewed_by,
+                    payload.review_notes,
+                    now_dt.isoformat(),
+                ),
+            )
+        updated_pair = self.get_fact_with_document(fact_id)
+        assert updated_pair is not None
+        updated_fact, _ = updated_pair
+        record = FactReviewRecord(
+            review_id=review_id,
+            fact_id=fact_id,
+            document_version_id=doc.document_version_id,
+            company_id=doc.company_id,
+            review_outcome=payload.review_outcome,
+            expected_currency=payload.expected_currency,
+            expected_unit_scale=payload.expected_unit_scale,
+            reviewed_by=payload.reviewed_by,
+            review_notes=payload.review_notes,
+            reviewed_at=now_dt,
+        )
+        return updated_fact, record
+
+    def list_fact_reviews(self, company_id: str | None = None) -> list[FactReviewRecord]:
+        with self._connect() as conn:
+            if company_id:
+                rows = conn.execute(
+                    "SELECT * FROM fact_reviews WHERE company_id = ? ORDER BY reviewed_at DESC",
+                    (company_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM fact_reviews ORDER BY reviewed_at DESC"
+                ).fetchall()
+            return [
+                FactReviewRecord(
+                    review_id=r["review_id"],
+                    fact_id=r["fact_id"],
+                    document_version_id=r["document_version_id"],
+                    company_id=r["company_id"],
+                    review_outcome=r["review_outcome"],
+                    expected_currency=r["expected_currency"],
+                    expected_unit_scale=r["expected_unit_scale"],
+                    reviewed_by=r["reviewed_by"],
+                    review_notes=r["review_notes"],
+                    reviewed_at=datetime.fromisoformat(r["reviewed_at"]),
+                )
+                for r in rows
+            ]
 
     def list_companies(self) -> list[CompanySummary]:
         with self._connect() as conn:

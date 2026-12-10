@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: sentra-api
+    runtime: docker
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: sentra-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: SENTRA_DATA_DIR
+        value: /var/data
+      - key: SENTRA_AUTO_SEED_DEMO
+        value: "true"
+      - key: SENTRA_AUTO_SEED_PRICES
+        value: "true"
+      - key: SENTRA_CORS_ORIGINS
+        value: https://sentra-ai-khaki.vercel.app

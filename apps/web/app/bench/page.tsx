@@ -1,5 +1,5 @@
 import { WorkspaceShell } from "@/components/workspace-shell";
-import { serverApiFetch } from "@/lib/sentra-api";
+import { backendOfflineMessage, serverApiFetch } from "@/lib/sentra-api";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +38,7 @@ export default async function BenchPage() {
   try {
     report = await serverApiFetch<BenchReport>("/api/evaluation/sentrabench");
   } catch (cause) {
-    error = cause instanceof Error ? cause.message : "Evaluation service unavailable";
+    error = backendOfflineMessage(cause);
   }
   const measuredAt = report
     ? new Intl.DateTimeFormat("en-IN", {

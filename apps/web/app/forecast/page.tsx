@@ -1,4 +1,5 @@
 import {
+  backendOfflineMessage,
   serverApiFetch,
   type CompanySummary,
   type ForecastEvaluateResponse,
@@ -68,8 +69,7 @@ export default async function ForecastPage({
     forecast = fRes;
   } catch (err) {
     backendConnected = false;
-    backendError =
-      err instanceof Error ? err.message : "Backend API unavailable";
+    backendError = backendOfflineMessage(err);
   }
 
   return (

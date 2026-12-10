@@ -19,7 +19,7 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Next.js. When the FastAPI backend (`SENTRA_API_ORIGIN`, default `http://127.0.0.1:8000`) is running, the workspace connects Research Desk (`/`), **AI Council** (`/council`), **Evidence & Graph** (`/evidence`), **Forecast** (`/forecast`), **Risk Lab** (`/risk`), **ShockLab** (`/shocklab`) and **SentraBench** (`/bench`) to the typed API via `/api/backend/*`, driving run progress from persisted SSE events (`/api/research/runs/{run_id}/events` with `Last-Event-ID` reconnect) and surfacing provider errors and data vintage.
+Open the local URL printed by Next.js. When the FastAPI backend (`SENTRA_API_ORIGIN`, default `http://127.0.0.1:8000`) is running, the workspace connects **Overview** (`/overview`), Research Desk (`/`), **AI Council** (`/council`), **Evidence & Graph** (`/evidence`), **Forecast** (`/forecast`), **Risk Lab** (`/risk`), **ShockLab** (`/shocklab`) and **SentraBench** (`/bench`) to the typed API via `/api/backend/*`, driving run progress from persisted SSE events (`/api/research/runs/{run_id}/events` with `Last-Event-ID` reconnect) and surfacing provider errors and data vintage.
 
 When the backend is offline, Research Desk (`/`) falls back cleanly to the Phase 2 local fixture provider (`DEMO DATA`, Company A and Company B on `2026-05-21`). Activate **View revenue growth evidence** to inspect the FY25 and FY26 cells, then expand **Cell references** for their identifiers and period ends. Close the inspector to return to the finding. [Fixture provider](apps/web/lib/fixture-provider.ts)
 
@@ -27,7 +27,15 @@ When the backend is offline, Research Desk (`/`) falls back cleanly to the Phase
 
 - **Research Desk (`/`) offline fallback & `fixture_only` Council**: Uses synthetic `DEMO DATA` when FastAPI is unavailable or when external LLM credentials (`SENTRA_MODEL_BASE_URL`, `SENTRA_MODEL_API_KEY`) are not configured.
 - **Forecast (`/forecast`) & Risk Lab (`/risk`)**: Support importing labelled `DEMO DATA` synthetic prices (`Load synthetic prices`) until a licensed market price feed is configured.
-- **Deferred screens**: **Overview**, **Company Workspace**, full **Intelligence Feed**, and persistent **Settings** (theme preference currently persists in browser `localStorage`).
+- **Deferred screens**: Dedicated **Company Workspace** (`/companies/[id]`), full **Intelligence Feed**, and persistent backend **Settings** (theme preference currently persists in browser `localStorage`; Plain-language vs Detailed IDs reading mode toggles live on Research Desk).
+
+## Deploy frontend + stateful FastAPI backend (Vercel + Docker/Render)
+
+When `apps/web` is deployed on Vercel alone, `SENTRA_API_ORIGIN` is unset and defaults to `http://127.0.0.1:8000` (unreachable inside Vercel serverless functions), so Research Desk shows `"Backend unreachable"` and falls back to the Phase 2 synthetic fixture. Because Sentra persists SQLite runs, Vault versions, and SSE event streams across requests, host `apps/api` on a stateful container runtime rather than stateless serverless functions:
+
+1. Deploy `apps/api` using [apps/api/Dockerfile](apps/api/Dockerfile) or [render.yaml](render.yaml) (with a persistent disk mounted at `/var/data`, `SENTRA_DATA_DIR=/var/data`, `SENTRA_AUTO_SEED_DEMO=true`, and optional `SENTRA_AUTO_SEED_PRICES=true` for demo data).
+2. In your Vercel project settings for `apps/web`, set `SENTRA_API_ORIGIN=https://<your-deployed-api-host>` and redeploy.
+3. For local two-container execution, run `docker compose up --build` using [compose.yaml](compose.yaml).
 
 ## Verify the frontend
 

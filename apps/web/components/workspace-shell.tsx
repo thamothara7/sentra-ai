@@ -14,6 +14,7 @@ import {
   CornerDownLeft,
   FileSearch,
   FlaskConical,
+  LayoutDashboard,
   Layers2,
   Menu,
   Moon,
@@ -37,7 +38,15 @@ export interface ReportSectionLink {
 }
 
 interface WorkspaceShellProps {
-  currentRoute: "/" | "/council" | "/evidence" | "/forecast" | "/risk" | "/shocklab" | "/bench";
+  currentRoute:
+    | "/"
+    | "/overview"
+    | "/council"
+    | "/evidence"
+    | "/forecast"
+    | "/risk"
+    | "/shocklab"
+    | "/bench";
   routeLabel: string;
   modeLabel?: string;
   backendLabel?: string;
@@ -54,6 +63,7 @@ const ROUTES: {
   name: string;
   Icon: LucideIcon;
 }[] = [
+  { href: "/overview", name: "Overview", Icon: LayoutDashboard },
   { href: "/", name: "Research Desk", Icon: BookOpen },
   { href: "/council", name: "AI Council", Icon: Users },
   { href: "/evidence", name: "Evidence & Graph", Icon: FileSearch },

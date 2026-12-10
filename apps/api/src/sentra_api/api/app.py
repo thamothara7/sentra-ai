@@ -1,7 +1,11 @@
 """FastAPI application factory and boundary exception handlers."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 import httpx
 from fastapi import FastAPI, Request, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from sentra_api.api.deps import build_services
@@ -26,6 +30,7 @@ from sentra_api.atlas.service import UnauthorizedImportError
 from sentra_api.config import SentraSettings
 from sentra_api.contracts.api import ErrorDetailResponse
 from sentra_api.council.service import InvalidRunResumeError
+from sentra_api.demo_seed import seed_demo_workspace
 from sentra_api.storage.sqlite import IdempotencyConflictError
 from sentra_api.vault.service import VaultNotFound
 
@@ -35,12 +40,33 @@ def create_app(
     transport: httpx.BaseTransport | None = None,
 ) -> FastAPI:
     """Create a configured FastAPI application for Sentra."""
+    cfg = settings or SentraSettings()
+    services = build_services(settings=cfg, transport=transport)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        if cfg.auto_seed_demo:
+            _, docs_count, _ = services.repo.health_check()
+            if docs_count == 0:
+                seed_demo_workspace(services, include_prices=cfg.auto_seed_prices)
+        yield
+
     app = FastAPI(
         title="Sentra API",
         version="0.1.0",
         description="Modular monolith backend and Atlas provenance store for Sentra.",
+        lifespan=lifespan,
     )
-    app.state.services = build_services(settings=settings, transport=transport)
+    app.state.services = services
+
+    origins = [origin.strip() for origin in cfg.cors_origins.split(",") if origin.strip()]
+    if origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["*"],
+        )
 
     @app.exception_handler(MalformedDocumentError)
     async def handle_malformed(

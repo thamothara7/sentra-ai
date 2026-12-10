@@ -1,4 +1,5 @@
 import {
+  backendOfflineMessage,
   serverApiFetch,
   type ClaimGraphResponse,
   type CompanySummary,
@@ -62,8 +63,7 @@ export default async function EvidencePage({
     }
   } catch (err) {
     backendConnected = false;
-    backendError =
-      err instanceof Error ? err.message : "Backend API unavailable";
+    backendError = backendOfflineMessage(err);
   }
 
   return (

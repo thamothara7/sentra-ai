@@ -180,3 +180,65 @@ def test_external_fact_gate_and_row_units_through_research_routes(
     ).json()
     assert passage_only["decision"]["status"] == "rejected"
     assert any("checked structured facts" in reason for reason in passage_only["decision"]["failure_reasons"])
+
+    # Candidate fact review: reject unit mismatch (422), then promote unchecked FY25 EPS via audit
+    bad_review = client.post(
+        f"/api/evidence/{unchecked_eps['fact_id']}/review",
+        json={
+            "review_outcome": "confirmed_checked",
+            "expected_currency": "INR",
+            "expected_unit_scale": "crore",
+            "reviewed_by": "reviewer-a",
+            "review_notes": "Wrong unit check",
+        },
+    )
+    assert bad_review.status_code == 422
+
+    promoted = client.post(
+        f"/api/evidence/{unchecked_eps['fact_id']}/review",
+        json={
+            "review_outcome": "confirmed_checked",
+            "expected_currency": "INR",
+            "expected_unit_scale": "per_share",
+            "reviewed_by": "reviewer-a",
+            "review_notes": "Confirmed FY25 EPS against table row",
+        },
+    )
+    assert promoted.status_code == 200
+    assert promoted.json()["fact"]["is_hand_checked"] is True
+
+    now_supported = client.post(
+        "/api/verifier/verify",
+        json={
+            "candidate_id": "checked-eps-fy25-after-review",
+            "claim_type": "factual_metric",
+            "company_id": "company-a-synthetic",
+            "as_of": "2026-05-21",
+            "statement": "Company A FY25 earnings per share were ₹5.",
+            "cited_fact_ids": [unchecked_eps["fact_id"]],
+            "claimed_entity": "Company A",
+            "claimed_reporting_scope": "Consolidated",
+            "claimed_periods": ["FY25"],
+            "claimed_unit": "₹ per share",
+            "claimed_value": "5",
+        },
+    ).json()
+    assert now_supported["decision"]["status"] == "supported"
+
+    demoted = client.post(
+        f"/api/evidence/{unchecked_eps['fact_id']}/review",
+        json={
+            "review_outcome": "rejected_candidate",
+            "expected_currency": "INR",
+            "expected_unit_scale": "per_share",
+            "reviewed_by": "reviewer-a",
+            "review_notes": "Reverted after audit check",
+        },
+    )
+    assert demoted.status_code == 200
+    assert demoted.json()["fact"]["is_hand_checked"] is False
+
+    reviews = client.get("/api/evidence/reviews?company_id=company-a-synthetic").json()
+    assert len(reviews) == 2
+    assert reviews[0]["review_outcome"] == "rejected_candidate"
+    assert reviews[1]["review_outcome"] == "confirmed_checked"

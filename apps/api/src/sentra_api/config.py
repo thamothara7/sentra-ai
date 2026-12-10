@@ -36,6 +36,9 @@ class SentraSettings(BaseSettings):
     model_name: str = "sentra-deterministic-council-v1"
     model_timeout_seconds: float = 15.0
     model_max_tokens: int = 600
+    auto_seed_demo: bool = False
+    auto_seed_prices: bool = False
+    cors_origins: str = ""
 
     @property
     def sqlite_path(self) -> Path:

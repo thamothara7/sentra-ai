@@ -78,6 +78,13 @@ test("full-stack journey: company selection, SSE report creation with Last-Event
   ).toBeVisible();
   await expect(page.getByText("Did profitability improve?")).toBeVisible();
 
+  await page.getByRole("button", { name: "Plain language" }).click();
+  await expect(page.getByText(/Plain-language guide:/i)).toBeVisible();
+  await expect(page.getByText("20%", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Detailed IDs" }).click();
+  await expect(page.getByText(/pct_growth_v1/i).first()).toBeVisible();
+  await page.getByRole("button", { name: "Standard" }).click();
+
   // 4. Citation inspection backed by live /api/evidence/{fact_id}
   const citationBtn = page.getByRole("button", {
     name: "View revenue growth evidence",
@@ -150,6 +157,23 @@ test("full-stack journey: company selection, SSE report creation with Last-Event
   );
   const evAxe = await new AxeBuilder({ page }).analyze();
   expect(evAxe.violations.map((v) => v.id)).toEqual([]);
+
+  // Open fact review drawer cleanly and verify unit-aware audit fields
+  await page.getByRole("button", { name: "Review cell" }).first().click();
+  await expect(page.getByRole("button", { name: "Save cell audit" })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+
+  await page.goto("/overview");
+  await expect(page.getByRole("heading", { name: "Workspace Overview" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Recent research runs" })).toContainText(
+    "company-a-synthetic",
+  );
+  await expect(page.locator("html")).toHaveJSProperty(
+    "scrollWidth",
+    page.viewportSize()!.width,
+  );
+  const ovAxe = await new AxeBuilder({ page }).analyze();
+  expect(ovAxe.violations.map((v) => v.id)).toEqual([]);
 
   await page.goto("/bench");
   await expect(page.getByRole("heading", { name: "SentraBench", exact: true })).toBeVisible();

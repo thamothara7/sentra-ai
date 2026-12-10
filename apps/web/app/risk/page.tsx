@@ -1,4 +1,5 @@
 import {
+  backendOfflineMessage,
   serverApiFetch,
   type CompanySummary,
   type PaperRiskResponse,
@@ -56,8 +57,7 @@ export default async function RiskPage() {
     ).catch(() => null);
   } catch (err) {
     backendConnected = false;
-    backendError =
-      err instanceof Error ? err.message : "Backend API unavailable";
+    backendError = backendOfflineMessage(err);
   }
 
   return (

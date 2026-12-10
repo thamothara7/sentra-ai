@@ -8,13 +8,19 @@ import {
 import type { ResearchReport } from "@/lib/research";
 import { dateLabel, number } from "@/lib/research";
 
+export type ReadingMode = "standard" | "plain" | "detailed";
+
 export function Report({
   report,
   date,
+  readingMode = "standard",
+  onReadingModeChange,
   onInspect,
 }: {
   report: ResearchReport;
   date: string;
+  readingMode?: ReadingMode;
+  onReadingModeChange?: (mode: ReadingMode) => void;
   onInspect: () => void;
 }) {
   const { revenue, document } = report;
@@ -31,6 +37,51 @@ export function Report({
           {document.scope} accounts <span aria-hidden="true">·</span> As of{" "}
           {dateLabel(date)}
         </p>
+        {onReadingModeChange && (
+          <div
+            role="group"
+            aria-label="Reading mode"
+            style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}
+          >
+            {(
+              [
+                ["standard", "Standard"],
+                ["plain", "Plain language"],
+                ["detailed", "Detailed IDs"],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                className="secondary-btn"
+                aria-pressed={readingMode === mode}
+                style={{
+                  height: 30,
+                  fontSize: 12,
+                  borderColor:
+                    readingMode === mode ? "var(--accent)" : undefined,
+                  color: readingMode === mode ? "var(--accent)" : undefined,
+                }}
+                onClick={() => onReadingModeChange(mode)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {readingMode === "plain" && (
+          <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
+            Plain-language guide: <strong>{document.scope}</strong> combines the parent company and all subsidiaries into one set of accounts. Percentage growth compares how much higher or lower the newer year&apos;s revenue is relative to the prior year.
+          </p>
+        )}
+        {readingMode === "detailed" && (
+          <p className="mono muted" style={{ fontSize: 12, marginTop: 8 }}>
+            Report {report.id} · Document {document.id} ({document.version}) · Claim{" "}
+            {revenue.claimId}
+            {receipt ? ` · Receipt ${receipt.id} (${receipt.formulaVersion})` : ""}
+            {report.runId ? ` · Run ${report.runId} (${report.executionMode ?? "fixture_only"})` : ""}
+          </p>
+        )}
       </div>
       <section
         id="finding"

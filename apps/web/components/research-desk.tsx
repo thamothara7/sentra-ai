@@ -10,7 +10,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Evidence } from "./evidence";
-import { Report, SourceOverview } from "./report";
+import { Report, SourceOverview, type ReadingMode } from "./report";
 import { WorkspaceShell, type ReportSectionLink } from "./workspace-shell";
 import type { ResearchReport } from "@/lib/research";
 import {
@@ -60,6 +60,7 @@ export function ResearchDesk({
 }: DeskProps) {
   const router = useRouter();
   const [inspecting, setInspecting] = useState(false);
+  const [readingMode, setReadingMode] = useState<ReadingMode>("standard");
   const [active, setActive] = useState("finding");
   const compact = useSyncExternalStore(
     subscribeCompact,
@@ -274,7 +275,7 @@ export function ResearchDesk({
         ) : (
           <span className="vintage-pill warn">
             {backendError
-              ? "Backend unreachable — showing Phase 2 synthetic fixture (DEMO DATA)"
+              ? backendError
               : "Phase 2 synthetic fixture (DEMO DATA)"}
           </span>
         )}
@@ -420,6 +421,8 @@ export function ResearchDesk({
               <Report
                 report={report}
                 date={date}
+                readingMode={readingMode}
+                onReadingModeChange={setReadingMode}
                 onInspect={() => openInspector("finding-citation")}
               />
               {backendConnected && activeRun && (

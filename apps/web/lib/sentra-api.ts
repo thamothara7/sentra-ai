@@ -531,6 +531,24 @@ export interface PaperRiskResponse {
   unavailable_reason: string | null;
 }
 
+export interface FactReviewRecord {
+  review_id: string;
+  fact_id: string;
+  document_version_id: string;
+  company_id: string;
+  review_outcome: "confirmed_checked" | "rejected_candidate";
+  expected_currency: string;
+  expected_unit_scale: string;
+  reviewed_by: string;
+  review_notes: string;
+  reviewed_at: string;
+}
+
+export interface FactReviewResponse {
+  fact: FinancialFactRecord;
+  review: FactReviewRecord;
+}
+
 export class ApiClientError extends Error {
   status: number;
   errorCode: string | null;
@@ -547,6 +565,20 @@ export function apiOrigin(): string {
     /\/$/,
     "",
   );
+}
+
+export function backendOfflineMessage(cause?: unknown): string {
+  const configured = Boolean(process.env.SENTRA_API_ORIGIN?.trim());
+  if (
+    !configured &&
+    (process.env.VERCEL === "1" || process.env.NODE_ENV === "production")
+  ) {
+    return "Research API is unreachable because SENTRA_API_ORIGIN is not set on this deployment (defaulting to http://127.0.0.1:8000). Deploy apps/api and set SENTRA_API_ORIGIN in environment settings.";
+  }
+  if (cause instanceof Error && cause.message) {
+    return cause.message;
+  }
+  return `Research API unavailable at ${apiOrigin()}.`;
 }
 
 export async function serverApiFetch<T>(

@@ -8,9 +8,13 @@ from sentra_api.contracts.api import (
     EvidenceItem,
     EvidenceQueryResponse,
     FactDetailResponse,
+    FactReviewRecord,
+    FactReviewRequest,
+    FactReviewResponse,
 )
 from sentra_api.contracts.atlas import CutoffMode
 from sentra_api.contracts.temporal import parse_as_of_cutoff
+from sentra_api.storage.sqlite import FactReviewUnitMismatchError
 
 router = APIRouter(prefix="/api", tags=["evidence"])
 
@@ -77,6 +81,14 @@ def query_evidence(
     )
 
 
+@router.get("/evidence/reviews", response_model=list[FactReviewRecord])
+def list_fact_reviews(
+    services: ServicesDep,
+    company_id: str | None = None,
+) -> list[FactReviewRecord]:
+    return services.repo.list_fact_reviews(company_id=company_id)
+
+
 @router.get("/evidence/{fact_id}", response_model=FactDetailResponse)
 def get_evidence_fact(
     fact_id: str,
@@ -100,3 +112,25 @@ def get_evidence_fact(
         passages=passages,
         data_mode="DEMO DATA" if doc.is_synthetic else "GENUINE FILING",
     )
+
+
+@router.post("/evidence/{fact_id}/review", response_model=FactReviewResponse)
+def review_evidence_fact(
+    fact_id: str,
+    payload: FactReviewRequest,
+    services: ServicesDep,
+) -> FactReviewResponse:
+    try:
+        result = services.repo.review_fact(fact_id, payload)
+    except FactReviewUnitMismatchError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Evidence fact {fact_id!r} not found",
+        )
+    fact, review = result
+    return FactReviewResponse(fact=fact, review=review)

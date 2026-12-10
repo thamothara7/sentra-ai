@@ -1,0 +1,27 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      SENTRA_DATA_DIR: /var/data
+      SENTRA_AUTO_SEED_DEMO: "true"
+      SENTRA_AUTO_SEED_PRICES: "true"
+    ports:
+      - "8000:8000"
+    volumes:
+      - sentra_data:/var/data
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      SENTRA_API_ORIGIN: http://api:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  sentra_data:

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { timestampLabel } from "@/lib/research";
 import {
@@ -8,6 +9,9 @@ import {
   type ClaimGraphResponse,
   type CompanySummary,
   type EvidenceQueryResponse,
+  type FactReviewResponse,
+  type FinancialFactRecord,
+  type ShieldDecisionRecord,
   type ShieldMetricsResponse,
   type SourceStatusResponse,
   type VerifierDecisionListResponse,
@@ -38,6 +42,7 @@ export function EvidenceClient({
   sourceStatus,
   initialGraph,
 }: EvidenceClientProps) {
+  const router = useRouter();
   const [selectedClaimId, setSelectedClaimId] = useState(
     initialGraph?.claim_id ?? verifierList?.decisions[0]?.claim_id ?? "",
   );
@@ -46,6 +51,89 @@ export function EvidenceClient({
   const [affectedRoot, setAffectedRoot] = useState<string | null>(null);
   const [graphError, setGraphError] = useState<string | null>(null);
   const [loadingGraph, setLoadingGraph] = useState(false);
+
+  const [reviewFact, setReviewFact] = useState<FinancialFactRecord | null>(null);
+  const [factOutcome, setFactOutcome] = useState<
+    "confirmed_checked" | "rejected_candidate"
+  >("confirmed_checked");
+  const [factReviewer, setFactReviewer] = useState("analyst-reviewer");
+  const [factNotes, setFactNotes] = useState("");
+  const [factReviewMsg, setFactReviewMsg] = useState<string | null>(null);
+  const [factReviewErr, setFactReviewErr] = useState<string | null>(null);
+  const [reviewBusy, setReviewBusy] = useState(false);
+
+  const [reviewShield, setReviewShield] = useState<ShieldDecisionRecord | null>(
+    null,
+  );
+  const [shieldOutcome, setShieldOutcome] = useState("confirmed");
+  const [shieldOverride, setShieldOverride] = useState("");
+  const [shieldReviewer, setShieldReviewer] = useState("analyst-reviewer");
+  const [shieldNotes, setShieldNotes] = useState("");
+  const [shieldMsg, setShieldMsg] = useState<string | null>(null);
+  const [shieldErr, setShieldErr] = useState<string | null>(null);
+
+  async function submitFactReview(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reviewFact || reviewBusy) return;
+    setReviewBusy(true);
+    setFactReviewErr(null);
+    setFactReviewMsg(null);
+    try {
+      const res = await clientApiFetch<FactReviewResponse>(
+        `/api/evidence/${encodeURIComponent(reviewFact.fact_id)}/review`,
+        {
+          review_outcome: factOutcome,
+          expected_currency: reviewFact.currency,
+          expected_unit_scale: reviewFact.unit_scale,
+          reviewed_by: factReviewer,
+          review_notes: factNotes,
+        },
+      );
+      setFactReviewMsg(
+        `Recorded ${res.review.review_outcome} (${res.review.review_id}) for ${res.fact.fact_id}.`,
+      );
+      setReviewFact(null);
+      setFactNotes("");
+      router.refresh();
+    } catch (err) {
+      setFactReviewErr(
+        err instanceof Error ? err.message : "Fact review failed.",
+      );
+    } finally {
+      setReviewBusy(false);
+    }
+  }
+
+  async function submitShieldReview(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reviewShield || reviewBusy) return;
+    setReviewBusy(true);
+    setShieldErr(null);
+    setShieldMsg(null);
+    try {
+      const updated = await clientApiFetch<ShieldDecisionRecord>(
+        `/api/shield/reviews/${encodeURIComponent(reviewShield.decision_id)}`,
+        {
+          review_outcome: shieldOutcome,
+          reviewed_by: shieldReviewer,
+          review_notes: shieldNotes,
+          override_decision: shieldOverride || null,
+        },
+      );
+      setShieldMsg(
+        `Updated Shield decision ${updated.decision_id}: ${updated.decision} (${updated.review_outcome}).`,
+      );
+      setReviewShield(null);
+      setShieldNotes("");
+      router.refresh();
+    } catch (err) {
+      setShieldErr(
+        err instanceof Error ? err.message : "Shield review failed.",
+      );
+    } finally {
+      setReviewBusy(false);
+    }
+  }
 
   async function inspectClaimGraph(claimId: string) {
     if (!claimId) return;
@@ -195,6 +283,23 @@ export function EvidenceClient({
                                   : document.is_synthetic
                                     ? "Demo candidate"
                                     : "Unreviewed candidate"}
+                                <br />
+                                <button
+                                  type="button"
+                                  className="secondary-btn"
+                                  style={{ marginTop: 6, height: 30, fontSize: 12 }}
+                                  onClick={() => {
+                                    setReviewFact(fact);
+                                    setFactOutcome(
+                                      fact.is_hand_checked
+                                        ? "rejected_candidate"
+                                        : "confirmed_checked",
+                                    );
+                                    setFactReviewErr(null);
+                                  }}
+                                >
+                                  Review cell
+                                </button>
                               </td>
                               <td className="mono">
                                 p.{fact.locator.page} t.{fact.locator.table} ·{" "}
@@ -225,6 +330,73 @@ export function EvidenceClient({
                     <p className="muted">
                       No facts matched the selected company and cutoff.
                     </p>
+                  )}
+                  {factReviewMsg && (
+                    <p className="supported" role="status" style={{ marginTop: 10 }}>
+                      {factReviewMsg}
+                    </p>
+                  )}
+                  {factReviewErr && (
+                    <p className="alert-box error" role="alert">
+                      {factReviewErr}
+                    </p>
+                  )}
+                  {reviewFact && (
+                    <form onSubmit={submitFactReview} className="control-bar">
+                      <div className="field">
+                        <label htmlFor="fr-outcome">
+                          Audit {reviewFact.metric_label} ({reviewFact.period_label},{" "}
+                          {reviewFact.currency} {reviewFact.unit_scale})
+                        </label>
+                        <select
+                          id="fr-outcome"
+                          value={factOutcome}
+                          onChange={(e) =>
+                            setFactOutcome(
+                              e.target.value as
+                                | "confirmed_checked"
+                                | "rejected_candidate",
+                            )
+                          }
+                        >
+                          <option value="confirmed_checked">
+                            Confirm cell &amp; units (promote)
+                          </option>
+                          <option value="rejected_candidate">
+                            Mark unreviewed candidate
+                          </option>
+                        </select>
+                      </div>
+                      <div className="field">
+                        <label htmlFor="fr-by">Reviewer</label>
+                        <input
+                          id="fr-by"
+                          value={factReviewer}
+                          onChange={(e) => setFactReviewer(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div className="field grow">
+                        <label htmlFor="fr-notes">Verification notes</label>
+                        <input
+                          id="fr-notes"
+                          placeholder="Verified against source page, row, column, and unit"
+                          value={factNotes}
+                          onChange={(e) => setFactNotes(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <button type="submit" className="apply" disabled={reviewBusy}>
+                        Save cell audit
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        onClick={() => setReviewFact(null)}
+                      >
+                        Cancel
+                      </button>
+                    </form>
                   )}
                 </>
               ) : (
@@ -293,12 +465,109 @@ export function EvidenceClient({
                             </td>
                             <td>{d.sentiment_polarity}</td>
                             <td className="mono">{d.origin_group_id}</td>
-                            <td>{d.review_outcome}</td>
+                            <td>
+                              {d.review_outcome}
+                              <br />
+                              <button
+                                type="button"
+                                className="secondary-btn"
+                                style={{ marginTop: 6, height: 30, fontSize: 12 }}
+                                onClick={() => {
+                                  setReviewShield(d);
+                                  setShieldOutcome(
+                                    d.decision === "quarantined"
+                                      ? "mistaken_quarantine"
+                                      : "confirmed",
+                                  );
+                                  setShieldOverride("");
+                                  setShieldErr(null);
+                                }}
+                              >
+                                Record review
+                              </button>
+                            </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
+                  {shieldMsg && (
+                    <p className="supported" role="status" style={{ marginTop: 10 }}>
+                      {shieldMsg}
+                    </p>
+                  )}
+                  {shieldErr && (
+                    <p className="alert-box error" role="alert">
+                      {shieldErr}
+                    </p>
+                  )}
+                  {reviewShield && (
+                    <form onSubmit={submitShieldReview} className="control-bar">
+                      <div className="field">
+                        <label htmlFor="sr-outcome">
+                          Audit {reviewShield.document_version_id}
+                        </label>
+                        <select
+                          id="sr-outcome"
+                          value={shieldOutcome}
+                          onChange={(e) => setShieldOutcome(e.target.value)}
+                        >
+                          <option value="confirmed">confirmed</option>
+                          <option value="mistaken_quarantine">
+                            mistaken_quarantine
+                          </option>
+                          <option value="mistaken_acceptance">
+                            mistaken_acceptance
+                          </option>
+                          <option value="mistaken_rejection">
+                            mistaken_rejection
+                          </option>
+                        </select>
+                      </div>
+                      <div className="field">
+                        <label htmlFor="sr-override">Override eligibility</label>
+                        <select
+                          id="sr-override"
+                          value={shieldOverride}
+                          onChange={(e) => setShieldOverride(e.target.value)}
+                        >
+                          <option value="">Keep ({reviewShield.decision})</option>
+                          <option value="eligible">eligible</option>
+                          <option value="quarantined">quarantined</option>
+                          <option value="rejected">rejected</option>
+                        </select>
+                      </div>
+                      <div className="field">
+                        <label htmlFor="sr-by">Reviewer</label>
+                        <input
+                          id="sr-by"
+                          value={shieldReviewer}
+                          onChange={(e) => setShieldReviewer(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div className="field grow">
+                        <label htmlFor="sr-notes">Audit notes</label>
+                        <input
+                          id="sr-notes"
+                          placeholder="Reason for confirmation or override"
+                          value={shieldNotes}
+                          onChange={(e) => setShieldNotes(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <button type="submit" className="apply" disabled={reviewBusy}>
+                        Save Shield audit
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        onClick={() => setReviewShield(null)}
+                      >
+                        Cancel
+                      </button>
+                    </form>
+                  )}
                 </>
               ) : (
                 <p className="muted">No Shield decisions recorded yet.</p>

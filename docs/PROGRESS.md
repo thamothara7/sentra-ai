@@ -197,6 +197,23 @@ A second local TCS PDF probe used the time of fetching the exact bytes as a cons
 
 Fact-level policy currently treats `is_hand_checked` as the evidence review signal. Checking all candidate units and independent structured-source corroboration remain future work. Source-level Shield eligibility and point-in-time availability still apply separately.
 
+## Post Phase 10 — Deployment readiness, candidate fact review, Overview & design skill — December 10, 2026
+
+- **Deployment & backend-origin diagnostics (`src/sentra_api/demo_seed.py`, `src/sentra_api/api/app.py`, `src/sentra_api/config.py`, `apps/api/Dockerfile`, `apps/web/Dockerfile`, `render.yaml`, `compose.yaml`)**: Added `SENTRA_AUTO_SEED_DEMO`, `SENTRA_AUTO_SEED_PRICES`, and `SENTRA_CORS_ORIGINS` settings with an idempotent FastAPI lifespan seed helper (`seed_demo_workspace`), stateful container packaging for `apps/api` and `apps/web`, and explicit `backendOfflineMessage()` diagnostics in `apps/web` when `SENTRA_API_ORIGIN` is unset on Vercel/production hosts.
+- **Candidate fact review & Shield audit UI (`POST /api/evidence/{fact_id}/review`, `GET /api/evidence/reviews`, `apps/web/app/evidence/evidence-client.tsx`)**: Persists unit-checked candidate fact audits in SQLite `fact_reviews`, promotes/demotes `financial_facts.is_hand_checked` with `422` protection against unit mismatches, and exposes both candidate cell auditing and Shield decision reviews in `/evidence`.
+- **Workspace Overview, reading modes & design skill (`apps/web/app/overview/page.tsx`, `apps/web/components/report.tsx`, `.agents/skills/sentra-design-system/`)**: Added `/overview` (recent runs, pending Shield quarantines, audited candidate count, source availability), added `Standard` / `Plain language` / `Detailed IDs` reading modes on Research Desk preserving numeric figures and citations, and packaged [DESIGN.md](DESIGN.md) as a static repository skill at `.agents/skills/sentra-design-system/`.
+
+| Verification | Observed result |
+| --- | --- |
+| `apps/api/.venv/bin/ruff check --config apps/api/pyproject.toml apps/api/src apps/api/tests apps/api/examples` | Passed (`All checks passed!`). |
+| `apps/api/.venv/bin/mypy --config-file apps/api/pyproject.toml apps/api/src apps/api/tests apps/api/examples` | Passed (`Success: no issues found in 79 source files`). |
+| `apps/api/.venv/bin/pytest -c apps/api/pyproject.toml apps/api/tests -v` | 40 passed (`2.33s`), adding `tests/test_demo_bootstrap.py` and unit-validated `POST /api/evidence/{fact_id}/review` + `GET /api/evidence/reviews` audit assertions in `tests/test_fact_publication_gate.py`. |
+| `cd apps/web && npm run lint && npm run typecheck && npx next build --webpack && npm run test:e2e` | Passed; built all 9 routes (including `/overview`) and passed all 6 Phase 2 `test:e2e` browser tests (`3.7s`). |
+| Seeded `uvicorn` + `cd apps/web && npm run test:shocklab` | 4 passed (`6.9s`) across desktop (`1440×900`) and phone (`390×844`), covering `/overview`, reading mode toggles, `/evidence` cell audit drawer, `/bench`, SSE reconnect, and ShockLab `v1` -> `v2` comparison with zero Axe violations and zero horizontal overflow. |
+| `uv build apps/api --out-dir /tmp/sentra-phase11-dist` | Source distribution and wheel built cleanly. |
+
+Note: Local Docker daemon was not running in this environment (`Cannot connect to the Docker daemon`), so container images from `Dockerfile` / `compose.yaml` were not executed locally, and live cloud deployment (`SENTRA_API_ORIGIN` on Vercel) requires deploying `apps/api` to a stateful host such as Render and setting `SENTRA_API_ORIGIN` in Vercel.
+
 ## Remaining validation
 
 - Obtain the official revised PromptWaves handbook to check submission fields and judging criteria.

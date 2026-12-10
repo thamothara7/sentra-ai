@@ -1,0 +1,4 @@
+interface:
+  display_name: "Sentra Design System"
+  short_description: "Tokens, accessible inspector flows, charts, and real API states for Sentra."
+  default_prompt: "Apply Sentra's semantic tokens, keyboard-accessible inspector patterns, and WCAG 2.2 AA rules from docs/DESIGN.md."
