@@ -6,7 +6,7 @@ Sentra is a financial research workspace under development for Indian company di
 
 1. Follow one example through the nine engines in [Architecture](docs/ARCHITECTURE.md).
 2. Read the [product requirements](docs/PRODUCT.md), [design brief](docs/DESIGN.md), [source registry](docs/DATA_SOURCES.md) and [security design](docs/SECURITY.md).
-3. View the [Research Desk and ShockLab wireframes](docs/WIREFRAMES.md), [user journeys](docs/UX_FLOWS.md) and [component inventory](docs/COMPONENTS.md).
+3. View the [Research Desk and ShockLab wireframes](docs/WIREFRAMES.md), [user journeys](docs/UX_FLOWS.md), [component inventory](docs/COMPONENTS.md) and [interface audit](docs/UI_AUDIT.md).
 4. Use the [phase prompts](docs/CODEX_PLAYBOOK.md) one at a time. Check [implementation status](docs/PROGRESS.md) before starting a phase.
 
 ## Run the Research Desk

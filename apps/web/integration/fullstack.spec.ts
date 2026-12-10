@@ -135,6 +135,15 @@ test("full-stack journey: company selection, SSE report creation with Last-Event
   await expect(page.getByText("Structured facts")).toBeVisible();
   await expect(page.getByText("DERIVED_FROM").first()).toBeVisible();
   await expect(page.getByText("sec-edgar").first()).toBeVisible();
+  if (isMobile) {
+    const facts = page.getByRole("region", { name: "Structured facts table" });
+    expect(await facts.evaluate((element) => element.scrollWidth)).toBeGreaterThan(
+      await facts.evaluate((element) => element.clientWidth),
+    );
+    await facts.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => facts.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  }
   await expect(page.locator("html")).toHaveJSProperty(
     "scrollWidth",
     page.viewportSize()!.width,

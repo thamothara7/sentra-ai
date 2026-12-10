@@ -917,13 +917,23 @@ body:has(dialog[open]) {
 }
 .data-table-wrap {
   overflow-x: auto;
+  max-width: 100%;
   margin-top: 12px;
 }
 .data-table {
   width: 100%;
+  min-width: 900px;
   border-collapse: collapse;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
+}
+.data-table thead th {
+  white-space: nowrap;
+}
+@media (max-width: 350px) {
+  .mobile-shocklab-link {
+    display: none;
+  }
 }
 .data-table th,
 .data-table td {

@@ -126,8 +126,13 @@ Connected the Next.js workspace (`apps/web`) to the typed FastAPI backend (`apps
 | `cd apps/web && npm run lint && npm run typecheck && npx next build --webpack && npm run test:e2e` | ESLint, `next typegen && tsc --noEmit`, production webpack build (used instead of default Turbopack because this sandbox blocks child-process loopback TCP `connect EPERM 127.0.0.1`), and all 6 offline Phase 2 Playwright `test:e2e` tests passed (desktop + phone). |
 | Seeded `uvicorn` (`apps/api/examples/seed_shocklab.py`) + `cd apps/web && npm run test:shocklab` | 4 passed (5.2s) across desktop (`1440×900`) and phone (`390×844`): `shocklab.spec.ts` plus `integration/fullstack.spec.ts` covering data vintage & unconfigured provider status, company/cutoff selection, SSE report creation with simulated mid-stream drop + `Last-Event-ID: 2` reconnect to durable report, live citation inspection, `/council` arguments + `live_required` `503` alert, `/evidence` facts/Shield/graph/providers, `/forecast` synthetic price import & calibration bins, `/risk` `PAPER SIMULATION` stress & violations, ShockLab v1 -> v2 comparison, zero horizontal overflow, and zero Axe violations across every page. |
 
+## Phase 9 — December 10, 2026
+
+Reviewed all six running full-stack screens at 1440×900, 1280×800, 768×1024 and 390×844 with Playwright Chromium. Fixed compressed evidence, graph and provider tables by keeping readable columns inside keyboard-scrollable regions. Fixed toolbar overflow at 320 CSS px. Captured before/after screenshots and the issue log in [UI_AUDIT.md](UI_AUDIT.md).
+
+Backend Ruff and mypy passed, 35 Pytest tests passed, frontend lint, type checking and production build passed, 6 Research Desk browser tests and 4 full-stack and ShockLab browser tests passed. The 24 route/viewport axe scans reported zero violations. Native browser zoom and assistive technology sessions remain unverified. The named Impeccable and Vercel design skills were unavailable here.
+
 ## Next work
 
-- **Phase 9 (Design and accessibility audit)**: Systematic multi-viewport critique (`1440×900`, `1280×800`, `768×1024`, `390×844`), keyboard/zoom/reduced-motion audit, and `docs/UI_AUDIT.md` with before/after screenshots.
 - **Phase 10 (SentraBench and submission)**: Hand-labelled Indian financial evaluation suite, metrics/latency/cost reporting, demo script, and submission review.
 - **Open dependencies**: Operator contact email (`SENTRA_SEC_USER_AGENT`) for live SEC EDGAR Infosys 6-K ingestion, external model credentials for live Council runs, genuine historical price feed permissions, and the official revised hackathon handbook.
