@@ -11,7 +11,13 @@ Sentra is a financial research workspace under development for Indian company di
 
 ## Run the Research Desk
 
-Use Node.js 22.13 or newer and npm. From the repository root, run:
+Use Python 3.12 (`uv`), Node.js 22.13+, and npm. To start both the authenticated seeded backend and Next.js frontend together with all local environment variables (`SENTRA_DATA_DIR`, `SENTRA_AUTO_SEED_DEMO=true`, `SENTRA_AUTO_SEED_PRICES=true`, `SENTRA_API_ACCESS_TOKEN`, `SENTRA_BACKEND_ACCESS_TOKEN`, `SENTRA_CORS_ORIGINS`, `SENTRA_API_ORIGIN`), run from the repository root:
+
+```sh
+./scripts/run-local.sh
+```
+
+Or start the frontend alone from `apps/web`:
 
 ```sh
 cd apps/web

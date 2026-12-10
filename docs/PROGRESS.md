@@ -276,7 +276,8 @@ Audited the backend (`apps/api`) and frontend (`apps/web`) against `UX_FLOWS.md`
 
 ### Submission media & deployment blueprint update — December 10, 2026
 
-- Recorded live seeded walkthrough video (`docs/demo/sentra-demo.mp4`, 39.44s, 1440×810 H.264, `1.6M`) via Playwright + `ffmpeg` and 12 desktop (`1440×810`) screenshots under `docs/screenshots/submission/`.
+- Recorded full-environment narrated walkthrough video (`docs/demo/sentra-demo.mp4`, 115.80s, 1440×810 H.264 + AAC stereo voiceover, `5169958` bytes / ~4.9 MiB) synced against FastAPI + Next.js with `SENTRA_API_ACCESS_TOKEN`, `SENTRA_BACKEND_ACCESS_TOKEN`, `SENTRA_CORS_ORIGINS`, `SENTRA_AUTO_SEED_DEMO=true`, and `SENTRA_AUTO_SEED_PRICES=true`, plus 12 updated `1440×810` screenshots under `docs/screenshots/submission/`.
+- Added `scripts/run-local.sh` and updated `apps/api/.env.example` so full-stack local runs configure all required environment variables out of the box.
 - Switched `render.yaml` default Blueprint compute from paid `plan: starter` + attached `disk` to `plan: free` with `SENTRA_DATA_DIR=/tmp/sentra-data` (and `SENTRA_CORS_ORIGINS=""`) so free-tier Blueprint deployment requires no billing card while seeding demo filings and prices on boot. Updated `apps/api/Dockerfile` `HEALTHCHECK` to follow `${PORT:-8000}` and pre-create writable `/var/data` and `/tmp/sentra-data`, and excluded `docs/demo` and `docs/screenshots` in `.dockerignore`.
 
 ## Remaining validation
