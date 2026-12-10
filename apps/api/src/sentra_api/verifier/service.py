@@ -19,6 +19,7 @@ from sentra_api.contracts.phase4 import (
     VerifierDecisionListResponse,
 )
 from sentra_api.contracts.temporal import parse_as_of_cutoff
+from sentra_api.shield.fact_policy import fact_is_publishable
 from sentra_api.shield.service import classify_sentiment
 from sentra_api.storage.phase4_repo import Phase4Repository
 from sentra_api.storage.sqlite import SentraRepository
@@ -60,6 +61,16 @@ _DECLINE_WORDS = frozenset({"declined", "decline", "decreased", "decrease", "fel
 
 def _normalize_unit_text(unit_str: str) -> tuple[str, str] | None:
     lower = unit_str.lower()
+    if "per share" in lower and ("₹" in unit_str or "inr" in lower):
+        return "INR", "per_share"
+    if "per share" in lower and ("$" in unit_str or "usd" in lower):
+        return "USD", "per_share"
+    if lower.strip() in {"shares", "number of shares"}:
+        return "NONE", "shares"
+    if lower.strip() in {"%", "percent", "per cent"}:
+        return "NONE", "percent"
+    if lower.strip() in {"times", "×"}:
+        return "NONE", "times"
     if ("₹" in unit_str or "inr" in lower or "rs" in lower) and "crore" in lower:
         return "INR", "crore"
     if ("₹" in unit_str or "inr" in lower) and "lakh" in lower:
@@ -140,6 +151,7 @@ class VerifierService:
 
         # 1. Eligibility & Temporal Availability Check
         elig_ok, elig_detail = self._check_eligibility(
+            candidate=candidate,
             cited_facts=cited_facts,
             cited_passages=cited_passages,
             docs=list(docs_by_id.values()),
@@ -293,6 +305,7 @@ class VerifierService:
     def _check_eligibility(
         self,
         *,
+        candidate: CandidateClaim,
         cited_facts: list[FinancialFact],
         cited_passages: list[PassageRecord],
         docs: list[DocumentVersion],
@@ -321,6 +334,28 @@ class VerifierService:
                     return False, f"Cited source {doc.document_version_id} was published after cutoff."
                 if cutoff_mode == "replay" and doc.observed_at.astimezone(UTC) > cutoff_utc:
                     return False, f"Cited source {doc.document_version_id} was observed after cutoff."
+
+        documents_by_id = {doc.document_version_id: doc for doc in docs}
+        for fact in cited_facts:
+            document = documents_by_id[fact.document_version_id]
+            if not fact_is_publishable(fact, document):
+                return (
+                    False,
+                    f"Cited fact {fact.fact_id} is an unchecked extracted cell from an external source.",
+                )
+        if (
+            not cited_facts
+            and _extract_statement_numbers(candidate.statement)
+            and any(
+                not doc.is_synthetic
+                and doc.source_trust_tier in {"primary_filing", "exchange_disclosure"}
+                for doc in docs
+            )
+        ):
+            return (
+                False,
+                "Numeric corporate claims require checked structured facts, not passages alone.",
+            )
         return True, "All cited sources are Shield-eligible and available by the cutoff."
 
     def _check_entity(

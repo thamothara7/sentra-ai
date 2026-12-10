@@ -168,6 +168,7 @@ export function EvidenceClient({
                             <th>Period</th>
                             <th className="num">Value</th>
                             <th>Unit</th>
+                            <th>Fact review</th>
                             <th>Locator</th>
                             <th>Document</th>
                             <th>Rights / Observed</th>
@@ -188,6 +189,13 @@ export function EvidenceClient({
                               </td>
                               <td className="num">{fact.value_decimal}</td>
                               <td>{fact.display_unit}</td>
+                              <td>
+                                {fact.is_hand_checked
+                                  ? "Source cell checked"
+                                  : document.is_synthetic
+                                    ? "Demo candidate"
+                                    : "Unreviewed candidate"}
+                              </td>
                               <td className="mono">
                                 p.{fact.locator.page} t.{fact.locator.table} ·{" "}
                                 {fact.locator.row} / {fact.locator.column}

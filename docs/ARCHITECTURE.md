@@ -31,6 +31,8 @@ One backend application owns nine logical modules. This is a **modular monolith*
 
 Forecast and Risk are optional branches of a research request. Their outputs go through the publication checks before appearing in a report. They require different inputs from a question about reported revenue.
 
+Atlas stores extracted numeric cells as **candidates**. For an external filing, a source-level Shield decision does not validate every cell: Lens supplies only hand-checked cells to research, and Verifier rejects a directly cited unchecked cell or a numeric corporate assertion based solely on a passage. The hand-check binds value, locator, currency and unit scale to the original bytes. Evidence Explorer can show the remaining candidates with their review status; synthetic fixtures retain an explicit demo label.
+
 ## What an evidence graph stores
 
 For the example, the filing contains two cells. Each cell identifies one financial fact. A calculation consumes the two facts, and its result supports the growth claim. These connections are the graph. Persist node IDs and typed edges in SQLite. A first implementation can find every affected claim by traversing those edges. NetworkX can provide traversal functions when useful.

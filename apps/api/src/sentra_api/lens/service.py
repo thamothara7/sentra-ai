@@ -14,6 +14,7 @@ from sentra_api.contracts.phase4 import (
     RankedPassage,
 )
 from sentra_api.contracts.temporal import parse_as_of_cutoff
+from sentra_api.shield.fact_policy import fact_is_publishable
 from sentra_api.storage.phase4_repo import Phase4Repository
 from sentra_api.storage.sqlite import SentraRepository
 
@@ -129,7 +130,11 @@ class LensService:
         for doc in eligible_docs:
             shield = shield_by_doc[doc.document_version_id]
             origin_groups.add(shield.origin_group_id)
-            doc_facts = self._repo.list_facts_for_document(doc.document_version_id)
+            doc_facts = [
+                fact
+                for fact in self._repo.list_facts_for_document(doc.document_version_id)
+                if fact_is_publishable(fact, doc)
+            ]
             if request.metric_key:
                 doc_facts = [f for f in doc_facts if f.metric_key == request.metric_key]
             facts.extend(doc_facts)

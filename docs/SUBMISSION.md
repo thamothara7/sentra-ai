@@ -37,7 +37,7 @@ The runner exits nonzero when any case differs from its expected decision. It cu
 
 A separate [local RBI probe](../apps/api/src/sentra_api/evaluation/rbi_probe.py) fetched one genuine RBI monetary-policy publication and found a policy-rate passage after Shield accepted the source; an earlier replay cutoff excluded it. The probe did not enter SentraBench's denominator, extract structured numeric facts, test Council, or validate corporate filing performance. Its raw source bytes were held only in temporary local storage.
 
-The [Indian disclosure investigation](INDIAN_DISCLOSURE_RESEARCH.md) also exercised a genuine TCS consolidated statement locally. Two revenue cells matched the source after a PDF row-split repair, while Shield quarantined the document because the exact split-PDF publication time was unproven. This is parser validation, not a public research run or a measured real-filing accuracy rate. The other parsed cells still need per-row unit and fact-level checks.
+The [Indian disclosure investigation](INDIAN_DISCLOSURE_RESEARCH.md) also exercised a genuine TCS consolidated statement locally. Two revenue cells matched the source after a PDF row-split repair. The first probe quarantined the document because the split-PDF publication time was unproven. A follow-up probe used the exact bytes' first-seen time as a conservative current availability bound: Lens exposed only the two hand-checked cells and Verifier rejected an unchecked cell. This remains local parser and gate validation, not a public research run or a measured real-filing accuracy rate.
 
 ## Reproducible demonstration
 

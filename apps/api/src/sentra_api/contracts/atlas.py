@@ -91,6 +91,8 @@ class HandCheckedExpectation(BaseModel):
     metric_key: str
     period_label: str
     expected_value_decimal: Decimal
+    expected_currency: str | None = None
+    expected_unit_scale: str | None = None
     expected_page: int | None = None
     expected_table: int | None = None
     expected_row_contains: str | None = None
@@ -171,6 +173,21 @@ class SourceManifest(BaseModel):
             and self.period_start > self.period_end
         ):
             raise ValueError("period_start cannot be after period_end")
+        if not self.is_synthetic:
+            for expectation in self.hand_checked_expectations:
+                if not expectation.expected_currency or not expectation.expected_unit_scale:
+                    raise ValueError(
+                        "External hand-checked facts require expected_currency and expected_unit_scale"
+                    )
+                if (
+                    expectation.expected_page is None
+                    or expectation.expected_table is None
+                    or not expectation.expected_row_contains
+                    or not expectation.expected_column_contains
+                ):
+                    raise ValueError(
+                        "External hand-checked facts require page, table, row and column locators"
+                    )
         return self
 
 

@@ -160,6 +160,25 @@ def _detect_unit(
     )
 
 
+def _detect_row_unit(
+    row_label: str,
+    table_unit: tuple[str, str, str],
+) -> tuple[str, str, str]:
+    """Override statement-wide money units for explicit non-monetary rows."""
+    label = re.sub(r"\s+", " ", row_label).lower()
+    currency, _, _ = table_unit
+    if re.search(r"\b(earnings|dividend|book value|net asset value) per (equity )?share\b", label):
+        symbol = {"INR": "₹", "USD": "$", "EUR": "€"}.get(currency, currency)
+        return currency, "per_share", f"{symbol} per share"
+    if re.search(r"\b(number of (equity )?shares|weighted average number of (equity )?shares)\b", label):
+        return "NONE", "shares", "shares"
+    if "%" in label or "per cent" in label or "percent" in label:
+        return "NONE", "percent", "%"
+    if "(times)" in label or "(x)" in label:
+        return "NONE", "times", "×"
+    return table_unit
+
+
 def _apply_hand_checked_expectations(
     facts: list[FinancialFact],
     manifest: SourceManifest,
@@ -194,6 +213,16 @@ def _apply_hand_checked_expectations(
                     f"Hand-checked value mismatch for {exp.metric_key} ({exp.period_label}): "
                     f"expected {exp.expected_value_decimal}, parsed {fact.value_decimal}"
                 )
+            if exp.expected_currency is not None and fact.currency != exp.expected_currency:
+                raise MalformedDocumentError(
+                    f"Hand-checked currency mismatch for {exp.metric_key} ({exp.period_label}): "
+                    f"expected {exp.expected_currency}, parsed {fact.currency}"
+                )
+            if exp.expected_unit_scale is not None and fact.unit_scale != exp.expected_unit_scale:
+                raise MalformedDocumentError(
+                    f"Hand-checked unit mismatch for {exp.metric_key} ({exp.period_label}): "
+                    f"expected {exp.expected_unit_scale}, parsed {fact.unit_scale}"
+                )
             matched_idx = idx
             break
 
@@ -227,7 +256,7 @@ def _extract_table_facts(
         )
 
     unit_text = " ".join([unit_hint, table_title or "", header[0]])
-    currency, unit_scale, display_unit = _detect_unit(unit_text, manifest)
+    table_unit = _detect_unit(unit_text, manifest)
 
     col_periods: list[tuple[int, str, str, date | None, date]] = []
     for col_idx, col_label in enumerate(header[1:], start=1):
@@ -248,20 +277,26 @@ def _extract_table_facts(
             continue
         row_label = padded[0]
         metric_key = _normalize_metric_key(row_label)
+        currency, unit_scale, display_unit = _detect_row_unit(row_label, table_unit)
         for col_idx, col_label, p_label, p_start, p_end in col_periods:
             if col_idx >= len(padded):
                 continue
             raw_cell = padded[col_idx]
             if not raw_cell or raw_cell.lower() in _IGNORED_DECORATOR_TOKENS:
                 continue
-            val = _parse_decimal(raw_cell)
+            cell_currency, cell_scale, cell_display = currency, unit_scale, display_unit
+            numeric_cell = raw_cell
+            if raw_cell.endswith("%"):
+                cell_currency, cell_scale, cell_display = "NONE", "percent", "%"
+                numeric_cell = raw_cell[:-1]
+            val = _parse_decimal(numeric_cell)
             if val is None:
                 raise MalformedDocumentError(
                     f"Unparseable numeric cell {raw_cell!r} at page {page_number}, "
                     f"table {table_index}, row {row_label!r}, column {col_label!r}"
                 )
             cell_id = f"p{page_number}-t{table_index}-{_slugify(row_label)}-{_slugify(col_label)}"
-            excerpt = f"{row_label} | {col_label}: {raw_cell} ({display_unit})"
+            excerpt = f"{row_label} | {col_label}: {raw_cell} ({cell_display})"
             extracted.append(
                 FinancialFact(
                     fact_id=cell_id,
@@ -274,9 +309,9 @@ def _extract_table_facts(
                     period_start=p_start,
                     period_end=p_end,
                     value_decimal=val,
-                    currency=currency,
-                    unit_scale=unit_scale,
-                    display_unit=display_unit,
+                    currency=cell_currency,
+                    unit_scale=cell_scale,
+                    display_unit=cell_display,
                     locator=CellLocator(
                         page=page_number,
                         table=table_index,

@@ -218,6 +218,8 @@ def test_primary_correction_needs_independent_matching_cell(
     # Exercise the primary-filing policy using test-only bytes and an isolated test database.
     source = json.loads((fixtures_dir / "manifest.json").read_text())
     source.update(is_synthetic=False, source_origin_id="issuer", source_trust_tier="primary_filing")
+    for expectation in source["hand_checked_expectations"]:
+        expectation.update(expected_currency="INR", expected_unit_scale="crore")
     html = (fixtures_dir / "filing.html").read_text()
     import_filing(client, source, html)
     report = client.post(

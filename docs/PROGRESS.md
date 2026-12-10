@@ -179,6 +179,24 @@ The RBI probe does not yet support extraction of the publication's structured ta
 
 The fact-level publication gate and row-level unit typing remain open. Parsed earnings-per-share and share-count cells must not inherit ₹-crore units or become publishable merely because the document has a date. The TCS company page lists the annual report on 15 May 2026, but this probe did not establish that the later split-PDF bytes were identical to that version.
 
+## Post Phase 10 — Fact publication and unit gate — December 10, 2026
+
+Added one backend policy for extracted financial facts: Lens excludes unchecked external cells from research bundles, while Verifier rejects direct citations to them and numeric corporate claims supported only by passages. The Evidence Explorer continues to show candidate cells with an explicit “Source cell checked” or “Unreviewed candidate” label. Project-authored synthetic data remains available in clearly labelled demo mode. External hand-check expectations now require an expected currency, unit scale, page, table, row and column; a mismatch rejects the import. Atlas distinguishes explicit per-share, share-count, percentage and times rows from a table's monetary unit.
+
+A second local TCS PDF probe used the time of fetching the exact bytes as a conservative first-seen availability bound. Through `/api/imports/multipart`, Atlas produced 68 candidates (64 ₹-crore, two per-share, two share-count), of which two revenue cells passed value, locator and unit expectations. Shield marked this first-seen version eligible for a current replay. Lens returned only the two checked revenue cells, and Verifier rejected an unchecked earnings-per-share claim cited by fact ID. The original publication date of those exact bytes, public display rights and model-processing rights remain unproven. The probe retained no PDF bytes after exit.
+
+| Verification | Observed result |
+| --- | --- |
+| `apps/api/.venv/bin/pytest -c apps/api/pyproject.toml apps/api/tests -q` | 39 passed, including the new normal-route candidate/checked/unchecked/wrong-unit/passage-bypass case; one existing Starlette/httpx deprecation warning. |
+| Backend Ruff and strict mypy | Passed; 76 source files type-checked. |
+| `PYTHONPATH=apps/api/src apps/api/.venv/bin/python -m sentra_api.evaluation.sentrabench --output /tmp/sentra-fact-gate-sentrabench.json` | 17/17 synthetic cases passed, one expected abstention. This rerun did not overwrite the committed report. |
+| `cd apps/web && npm run lint && npm run typecheck && npm run build` | Passed. |
+| `cd apps/web && npm run test:e2e` | 6 passed. |
+| Seeded local API with `cd apps/web && SENTRA_API_ORIGIN=http://127.0.0.1:8187 npm run test:shocklab` | 4 passed across desktop and phone. |
+| `uv build apps/api --out-dir /tmp/sentra-fact-gate-dist` | Source distribution and wheel built successfully. |
+
+Fact-level policy currently treats `is_hand_checked` as the evidence review signal. Checking all candidate units and independent structured-source corroboration remain future work. Source-level Shield eligibility and point-in-time availability still apply separately.
+
 ## Remaining validation
 
 - Obtain the official revised PromptWaves handbook to check submission fields and judging criteria.

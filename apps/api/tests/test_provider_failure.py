@@ -22,6 +22,8 @@ def test_provider_failure_on_sec_without_user_agent_and_http_503(
 ) -> None:
     manifest = _load_manifest(fixtures_dir)
     manifest["is_synthetic"] = False
+    for expectation in manifest["hand_checked_expectations"]:
+        expectation.update(expected_currency="INR", expected_unit_scale="crore")
 
     def fail_503(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(503, text="Service Unavailable")
