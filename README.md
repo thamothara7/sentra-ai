@@ -19,7 +19,7 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Next.js. When the FastAPI backend (`SENTRA_API_ORIGIN`, default `http://127.0.0.1:8000`) is running, the workspace connects **Overview** (`/overview`), Research Desk (`/`), **Companies** (`/companies` and `/companies/[companyId]`), **AI Council** (`/council`), **Evidence & Graph** (`/evidence`), **Intelligence Feed** (`/feed` and `/feed?quarantinedOnly=true`), **Forecast** (`/forecast`), **Risk Lab** (`/risk`), **ShockLab** (`/shocklab`), **SentraBench** (`/bench`), and **Settings** (`/settings`) to the typed API via `/api/backend/*`, driving run progress from persisted SSE events (`/api/research/runs/{run_id}/events` with `Last-Event-ID` reconnect) and surfacing provider errors and data vintage.
+Open the local URL printed by Next.js. When the FastAPI backend (`SENTRA_API_ORIGIN`, default `http://127.0.0.1:8000`) is running, the workspace connects **Overview** (`/overview`), Research Desk (`/`), **Companies** (`/companies` and `/companies/[companyId]`), **AI Council** (`/council`), **Evidence & Graph** (`/evidence`), **Intelligence Feed** (`/feed`, `/feed?quarantinedOnly=true`, and Quarantine detail review `?event=...`), **Research Vault** (`/vault`), **Forecast** (`/forecast`), **Risk Lab** (`/risk`), **ShockLab** (`/shocklab`), **SentraBench** (`/bench`), and **Settings** (`/settings`) to the typed API via `/api/backend/*`, driving run progress from persisted SSE events (`/api/research/runs/{run_id}/events` with `Last-Event-ID` reconnect) and surfacing provider errors and data vintage.
 
 When the backend is offline, Research Desk (`/`) falls back cleanly to the Phase 2 local fixture provider (`DEMO DATA`, Company A and Company B on `2026-05-21`). Activate **View revenue growth evidence** to inspect the FY25 and FY26 cells, then expand **Cell references** for their identifiers and period ends. Close the inspector to return to the finding. [Fixture provider](apps/web/lib/fixture-provider.ts)
 
@@ -28,15 +28,15 @@ When the backend is offline, Research Desk (`/`) falls back cleanly to the Phase
 - **Research Desk (`/`) offline fallback & `fixture_only` Council**: Uses synthetic `DEMO DATA` when FastAPI is unavailable or when external LLM credentials (`SENTRA_MODEL_BASE_URL`, `SENTRA_MODEL_API_KEY`) are not configured.
 - **Forecast (`/forecast`) & Risk Lab (`/risk`)**: Support importing labelled `DEMO DATA` synthetic prices (`Load synthetic prices`) until a licensed market price feed is configured.
 - **Settings (`/settings`) & reading modes**: Theme (`dark` / `light`), reading mode (`Standard` / `Plain language` / `Detailed IDs`), and Tamil explanation toggle (`தமிழ்` with English fallback disclosure) persist in browser `localStorage` and share identical numbers, qualifiers, versions, and citations; server-backed user profile sync awaits multi-user auth.
-- **External providers & remote hosting**: Live SEC EDGAR ingestion requires `SENTRA_SEC_USER_AGENT`, live LLM Council calls require `SENTRA_MODEL_*` credentials, and remote deployment requires hosting `apps/api` on a stateful Python host and setting `SENTRA_API_ORIGIN` on the web host.
+- **External providers & remote hosting**: Live SEC EDGAR ingestion requires `SENTRA_SEC_USER_AGENT`, live LLM Council calls require `SENTRA_MODEL_*` credentials, and remote deployment requires hosting `apps/api` on a stateful Python host, setting `SENTRA_API_ORIGIN`, and configuring the shared API token on both hosts as described below.
 
 ## Deploy frontend + stateful FastAPI backend (Vercel + Docker/Render)
 
 When `apps/web` is deployed on Vercel alone, `SENTRA_API_ORIGIN` is unset and defaults to `http://127.0.0.1:8000` (unreachable inside Vercel serverless functions), so Research Desk shows `"Backend unreachable"` and falls back to the Phase 2 synthetic fixture. Because Sentra persists SQLite runs, Vault versions, and SSE event streams across requests, host `apps/api` on a stateful container runtime rather than stateless serverless functions:
 
-1. Deploy `apps/api` using [apps/api/Dockerfile](apps/api/Dockerfile) or [render.yaml](render.yaml) (with a persistent disk mounted at `/var/data`, `SENTRA_DATA_DIR=/var/data`, `SENTRA_AUTO_SEED_DEMO=true`, and optional `SENTRA_AUTO_SEED_PRICES=true` for demo data).
-2. In your Vercel project settings for `apps/web`, set `SENTRA_API_ORIGIN=https://<your-deployed-api-host>` and redeploy.
-3. For local two-container execution, run `docker compose up --build` using [compose.yaml](compose.yaml).
+1. Deploy `apps/api` using [apps/api/Dockerfile](apps/api/Dockerfile) or [render.yaml](render.yaml) (with a persistent disk mounted at `/var/data`, `SENTRA_DATA_DIR=/var/data`, `SENTRA_AUTO_SEED_DEMO=true`, and optional `SENTRA_AUTO_SEED_PRICES=true` for demo data). The Render blueprint generates `SENTRA_API_ACCESS_TOKEN`.
+2. In your Vercel project settings for `apps/web`, set `SENTRA_API_ORIGIN=https://<your-deployed-api-host>` and `SENTRA_BACKEND_ACCESS_TOKEN` to the same value as the API's `SENTRA_API_ACCESS_TOKEN`, then redeploy. The token is attached by the server-side proxy and is not sent to browser code. If configuring services manually, use the same randomly generated token of at least 32 non-whitespace characters on both services.
+3. For local two-container execution, set `SENTRA_API_ACCESS_TOKEN` in your shell and run `docker compose up --build` using [compose.yaml](compose.yaml). Compose passes the value to the API and its server-side web proxy.
 
 ## Verify the frontend
 
@@ -99,7 +99,7 @@ Start the web app in a second terminal using the Research Desk instructions abov
 
 The version and event endpoints are documented under **Vault and ShockLab** in FastAPI's `/docs`. Automatic revisions currently cover a single verified revenue-growth claim. Other report shapes go to review. Genuine filing corrections require an independently sourced, matching checked cell. Source identity and permissions come from operator-provided manifests. The demo is designed for a local installation.
 
-With the seeded API running, execute `npm run build` (or `npx next build --webpack` in environments blocking child-process loopback sockets) and `npm run test:shocklab` in `apps/web` to reproduce both the ShockLab and full-stack (`fullstack.spec.ts`) desktop and phone journeys (`npm run test:fullstack` runs `fullstack.spec.ts` alone). Each browser test creates fresh synthetic research runs.
+With the seeded API running, execute `npm run build` (or `npx next build --webpack` in environments blocking child-process loopback sockets) and `npm run test:shocklab` in `apps/web` to reproduce ShockLab, bearer-auth proxy checks, and full-stack (`fullstack.spec.ts` covering Research Desk, Evidence cell audit, Feed Quarantine review, Research Vault diff, Forecast, and Risk Lab) desktop and phone journeys (`npm run test:fullstack` runs `fullstack.spec.ts` alone). Each browser test creates fresh synthetic research runs.
 
 ## Run SentraBench
 

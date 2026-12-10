@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { timestampLabel } from "@/lib/research";
+import { backendOfflineMessage, serverApiFetch } from "@/lib/sentra-api-server";
 import {
-  backendOfflineMessage,
-  serverApiFetch,
   type CompanyDetailResponse,
+  type CompanySummary,
   type EvidenceQueryResponse,
   type ResearchRunDetailResponse,
   type ResearchRunSummary,
@@ -27,12 +27,15 @@ export default async function CompanyWorkspacePage({
 
   let backendConnected = false;
   let backendError: string | null = null;
+  let queryError: string | null = null;
   let detail: CompanyDetailResponse | null = null;
   let evidence: EvidenceQueryResponse | null = null;
   let runs: ResearchRunSummary[] = [];
   let latestDetail: ResearchRunDetailResponse | null = null;
 
   try {
+    await serverApiFetch<{ companies: CompanySummary[] }>("/api/companies");
+    backendConnected = true;
     const evParams = new URLSearchParams({ company_id: companyId });
     if (selectedScope) evParams.set("reporting_scope", selectedScope);
     if (selectedAsOf) evParams.set("as_of", selectedAsOf);
@@ -46,20 +49,28 @@ export default async function CompanyWorkspacePage({
         `/api/research/runs?company_id=${encodeURIComponent(companyId)}`,
       ),
     ]);
-    backendConnected = true;
     detail = compRes;
     evidence = evRes;
     runs = runsRes.runs;
 
-    const latestPublished = runs.find((r) => r.status === "published");
+    const latestPublished = runs.find(
+      (r) =>
+        r.status === "published" &&
+        (!selectedScope || r.reporting_scope === selectedScope) &&
+        (!selectedAsOf || !r.as_of || r.as_of <= selectedAsOf),
+    );
     if (latestPublished) {
       latestDetail = await serverApiFetch<ResearchRunDetailResponse>(
         `/api/research/runs/${encodeURIComponent(latestPublished.run_id)}`,
       ).catch(() => null);
     }
   } catch (err) {
-    backendConnected = false;
-    backendError = backendOfflineMessage(err);
+    if (backendConnected) {
+      queryError =
+        err instanceof Error ? err.message : "Could not load company workspace.";
+    } else {
+      backendError = backendOfflineMessage(err);
+    }
   }
 
   const modeLabel = detail?.documents.some((d) => !d.is_synthetic)
@@ -106,10 +117,12 @@ export default async function CompanyWorkspacePage({
           </div>
         </header>
 
-        {!backendConnected || !detail ? (
+        {!backendConnected || !detail || queryError ? (
           <div className="alert-box error" role="alert">
-            <strong className="rejected">Company data unavailable: </strong>
-            {backendError || `Company ${companyId} could not be loaded.`}
+            <strong className="rejected">
+              {!backendConnected ? "Research API unavailable: " : "Company query error: "}
+            </strong>
+            {backendError || queryError || `Company ${companyId} could not be loaded.`}
           </div>
         ) : (
           <>
@@ -142,6 +155,11 @@ export default async function CompanyWorkspacePage({
 
             <section className="card" style={{ marginTop: 22 }} aria-label="Available filings">
               <h2>Available filings ({detail.documents.length})</h2>
+              {detail.last_snapshot_at && (
+                <p className="muted" style={{ fontSize: 12 }}>
+                  Last snapshot observed: {timestampLabel(detail.last_snapshot_at)}
+                </p>
+              )}
               <div
                 className="data-table-wrap"
                 tabIndex={0}
@@ -149,41 +167,67 @@ export default async function CompanyWorkspacePage({
                 aria-label="Company filings table"
               >
                 <table className="data-table">
+                  <caption className="sr-only">
+                    Imported filing versions, scopes, Shield decisions, and rights for {detail.display_name}
+                  </caption>
                   <thead>
                     <tr>
-                      <th>Title</th>
-                      <th>Version</th>
-                      <th>Scope</th>
-                      <th>Period</th>
-                      <th>Published</th>
-                      <th>Observed</th>
-                      <th>Trust / Rights</th>
+                      <th scope="col">Title</th>
+                      <th scope="col">Version</th>
+                      <th scope="col">Scope</th>
+                      <th scope="col">Period</th>
+                      <th scope="col">Shield</th>
+                      <th scope="col">Published</th>
+                      <th scope="col">Observed</th>
+                      <th scope="col">Trust / Rights</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {detail.documents.map((doc) => (
-                      <tr key={doc.document_version_id}>
-                        <td>
-                          <strong>{doc.title}</strong>
-                          <br />
-                          <span className="mono muted">{doc.document_version_id}</span>
-                        </td>
-                        <td className="mono">{doc.version_label}</td>
-                        <td>{doc.reporting_scope}</td>
-                        <td>{doc.period_label}</td>
-                        <td>
-                          {doc.published_at
-                            ? timestampLabel(doc.published_at)
-                            : "Unknown"}
-                        </td>
-                        <td>{timestampLabel(doc.observed_at)}</td>
-                        <td className="mono">
-                          {doc.source_trust_tier} ·{" "}
-                          {doc.is_synthetic ? "DEMO DATA" : "GENUINE"} · model:{" "}
-                          {doc.permissions.model_processing}
-                        </td>
-                      </tr>
-                    ))}
+                    {detail.documents.map((doc) => {
+                      const sh = detail.shield_decisions?.find(
+                        (s) => s.document_version_id === doc.document_version_id,
+                      );
+                      return (
+                        <tr key={doc.document_version_id}>
+                          <td>
+                            <strong>{doc.title}</strong>
+                            <br />
+                            <span className="mono muted">{doc.document_version_id}</span>
+                          </td>
+                          <td className="mono">{doc.version_label}</td>
+                          <td>{doc.reporting_scope}</td>
+                          <td>{doc.period_label}</td>
+                          <td>
+                            {sh ? (
+                              <span
+                                className={
+                                  sh.decision === "eligible"
+                                    ? "supported"
+                                    : sh.decision === "quarantined"
+                                      ? "review"
+                                      : "rejected"
+                                }
+                              >
+                                {sh.decision}
+                              </span>
+                            ) : (
+                              "pending"
+                            )}
+                          </td>
+                          <td>
+                            {doc.published_at
+                              ? timestampLabel(doc.published_at)
+                              : "Unknown"}
+                          </td>
+                          <td>{timestampLabel(doc.observed_at)}</td>
+                          <td className="mono">
+                            {doc.source_trust_tier} ·{" "}
+                            {doc.is_synthetic ? "DEMO DATA" : "GENUINE FILING"} · model:{" "}
+                            {doc.permissions.model_processing}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -199,19 +243,22 @@ export default async function CompanyWorkspacePage({
                   aria-label="Company dated metrics table"
                 >
                   <table className="data-table">
+                    <caption className="sr-only">
+                      Extracted dated financial metrics with units and review status for {detail.display_name}
+                    </caption>
                     <thead>
                       <tr>
-                        <th>Metric</th>
-                        <th>Scope</th>
-                        <th>Period</th>
-                        <th className="num">Value</th>
-                        <th>Unit</th>
-                        <th>Locator</th>
-                        <th>Review status</th>
+                        <th scope="col">Metric</th>
+                        <th scope="col">Scope</th>
+                        <th scope="col">Period</th>
+                        <th scope="col" className="num">Value</th>
+                        <th scope="col">Unit</th>
+                        <th scope="col">Locator</th>
+                        <th scope="col">Review status</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {evidence.items.map(({ fact, document }) => (
+                      {evidence.items.map(({ fact, document, data_mode }) => (
                         <tr key={fact.fact_id}>
                           <td>{fact.metric_label}</td>
                           <td>{fact.reporting_scope}</td>
@@ -226,7 +273,8 @@ export default async function CompanyWorkspacePage({
                               ? "Source cell checked"
                               : document.is_synthetic
                                 ? "Demo candidate"
-                                : "Unreviewed candidate"}
+                                : "Unreviewed candidate"}{" "}
+                            <span className="mono muted">({data_mode})</span>
                           </td>
                         </tr>
                       ))}
@@ -234,7 +282,29 @@ export default async function CompanyWorkspacePage({
                   </table>
                 </div>
               ) : (
-                <p className="muted">No dated metrics matched the selected scope and cutoff.</p>
+                <div className="muted">
+                  <p>No dated metrics matched the selected scope and cutoff.</p>
+                  {detail.documents.length > 0 && (
+                    <p style={{ marginTop: 6 }}>
+                      Available filing periods:{" "}
+                      {Array.from(
+                        new Set(
+                          detail.documents.map(
+                            (d) => `${d.period_label} (${d.reporting_scope})`,
+                          ),
+                        ),
+                      ).join(", ")}
+                      .{" "}
+                      <Link
+                        href={`/companies/${encodeURIComponent(companyId)}`}
+                        className="text-action"
+                        style={{ display: "inline-flex", marginTop: 0 }}
+                      >
+                        Show all periods
+                      </Link>
+                    </p>
+                  )}
+                </div>
               )}
             </section>
 

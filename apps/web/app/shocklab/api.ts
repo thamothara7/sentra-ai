@@ -70,20 +70,43 @@ export interface Filing {
 }
 
 export async function api<T>(path: string, body?: unknown): Promise<T> {
-  const origin = process.env.SENTRA_API_ORIGIN || "http://127.0.0.1:8000";
+  const origin = (
+    process.env.SENTRA_API_ORIGIN || "http://127.0.0.1:8000"
+  ).replace(/\/$/, "");
+  const headers = new Headers(
+    body === undefined ? undefined : { "Content-Type": "application/json" },
+  );
+  const backendToken = process.env.SENTRA_BACKEND_ACCESS_TOKEN?.trim();
+  if (backendToken) headers.set("Authorization", `Bearer ${backendToken}`);
+
   const response = await fetch(origin + path, {
     cache: "no-store",
     signal: AbortSignal.timeout(12000),
     method: body === undefined ? "GET" : "POST",
-    headers:
-      body === undefined ? undefined : { "Content-Type": "application/json" },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}));
+    const error = (await response.json().catch(() => ({}))) as Record<
+      string,
+      unknown
+    >;
+    const detailArr = Array.isArray(error.detail)
+      ? (error.detail as { loc?: unknown[]; msg?: string }[])
+          .map((d) =>
+            d.msg
+              ? `${Array.isArray(d.loc) ? d.loc.join(".") + ": " : ""}${d.msg}`
+              : "",
+          )
+          .filter(Boolean)
+          .join("; ")
+      : "";
     throw new Error(
-      error.message ||
+      (typeof error.message === "string" && error.message) ||
+        (typeof error.unavailable_reason === "string" &&
+          error.unavailable_reason) ||
         (typeof error.detail === "string" && error.detail) ||
+        detailArr ||
         `Backend returned HTTP ${response.status}.`,
     );
   }

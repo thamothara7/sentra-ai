@@ -14,7 +14,20 @@ from fastapi.testclient import TestClient
 from sentra_api.api.app import create_app
 from sentra_api.config import SentraSettings
 
-FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "synthetic_twin"
+
+def _locate_fixtures_dir() -> Path:
+    candidates = (
+        Path(__file__).resolve().parents[3] / "fixtures" / "synthetic_twin",
+        Path.cwd() / "fixtures" / "synthetic_twin",
+        Path.cwd() / "apps" / "api" / "fixtures" / "synthetic_twin",
+    )
+    for candidate in candidates:
+        if (candidate / "manifest.json").is_file() and (candidate / "filing.html").is_file():
+            return candidate
+    return candidates[0]
+
+
+FIXTURES = _locate_fixtures_dir()
 
 
 @dataclass

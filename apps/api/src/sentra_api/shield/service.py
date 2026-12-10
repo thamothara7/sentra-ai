@@ -1,10 +1,11 @@
 """Shield service: screening, syndication independence, and eligibility decisions."""
 
+import json
 import re
 import uuid
 from datetime import UTC, datetime
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Comment
 
 from sentra_api.contracts.atlas import DocumentVersion
 from sentra_api.contracts.phase4 import (
@@ -106,19 +107,24 @@ class ShieldService:
         self._blobs = blobs
 
     def _html_flags(self, doc: DocumentVersion) -> list[str] | None:
-        """Screen visible HTML outside the table and numbered-page extraction scope too."""
+        """Screen visible HTML and comments outside the table and numbered-page extraction scope too."""
         if doc.media_type != "text/html":
             return []
         with self._repo.connect() as conn:
-            (path,) = conn.execute(
+            row = conn.execute(
                 "SELECT blob_relpath FROM document_versions WHERE document_version_id=?",
                 (doc.document_version_id,),
             ).fetchone()
+        if row is None:
+            return None
+        (path,) = row
         try:
             raw = self._blobs.read_bytes(path)
         except OSError:
             return None
-        return detect_instruction_injection([BeautifulSoup(raw, "html.parser").get_text(" ", strip=True)])
+        soup = BeautifulSoup(raw, "html.parser")
+        comments = [str(c) for c in soup.find_all(string=lambda s: isinstance(s, Comment))]
+        return detect_instruction_injection([soup.get_text(" ", strip=True), *comments])
 
     def decision_for_submission(self, doc: DocumentVersion) -> ShieldDecision:
         decision = self._p4.get_shield_decision(doc.document_version_id)
@@ -190,8 +196,17 @@ class ShieldService:
             needed_corroboration = "Provide a verifiable timezone-aware publication timestamp."
             review_outcome = "pending_review"
 
+        existing_review = self._p4.get_shield_decision(doc.document_version_id)
+        if existing_review and existing_review.reviewed_by is not None:
+            review_outcome = existing_review.review_outcome
+            reviewed_by = existing_review.reviewed_by
+            review_notes = existing_review.review_notes
+        else:
+            reviewed_by = None
+            review_notes = None
+
         record = ShieldDecision(
-            decision_id=f"shd-{uuid.uuid4().hex[:12]}",
+            decision_id=existing_review.decision_id if existing_review else f"shd-{uuid.uuid4().hex[:12]}",
             document_version_id=doc.document_version_id,
             company_id=doc.company_id,
             decision=decision,
@@ -202,6 +217,8 @@ class ShieldService:
             sentiment_polarity=sentiment,
             needed_corroboration=needed_corroboration,
             review_outcome=review_outcome,
+            reviewed_by=reviewed_by,
+            review_notes=review_notes,
             decided_at=now,
         )
         return self._p4.save_shield_decision(record)
@@ -215,6 +232,18 @@ class ShieldService:
         review_notes: str,
         override_decision: ShieldOutcome | None = None,
     ) -> ShieldDecision | None:
+        if override_decision == "eligible":
+            existing = self._p4.get_shield_decision_by_id(decision_id)
+            if existing is not None:
+                doc = self._repo.get_document(existing.document_version_id)
+                if doc is not None and (
+                    doc.source_trust_tier == "hypothetical_scenario"
+                    or doc.permissions.retrieval != "allowed"
+                    or doc.permissions.retention != "allowed"
+                ):
+                    raise ValueError(
+                        "Cannot promote hypothetical scenario or unauthorized rights document to eligible"
+                    )
         return self._p4.update_shield_review(
             decision_id=decision_id,
             review_outcome=review_outcome,
@@ -240,16 +269,25 @@ class ShieldService:
         )
 
     def _has_eligible_corroboration(self, doc: DocumentVersion) -> bool:
+        doc_origin = doc.source_origin_id or f"sha256:{doc.content_sha256[:16]}"
         for corr_id in doc.corroborated_by_document_ids:
             corr_doc = self._repo.get_document(corr_id)
             corr_shield = self._p4.get_shield_decision(corr_id)
             if (
                 corr_doc is not None
                 and corr_doc.company_id == doc.company_id
+                and corr_doc.content_sha256 != doc.content_sha256
+                and (corr_doc.source_origin_id or f"sha256:{corr_doc.content_sha256[:16]}") != doc_origin
                 and corr_shield is not None
                 and corr_shield.decision == "eligible"
                 and corr_doc.source_trust_tier not in {"unverified_rumour", "hypothetical_scenario"}
             ):
+                if (
+                    doc.published_at is not None
+                    and corr_doc.published_at is not None
+                    and corr_doc.published_at.astimezone(UTC) > doc.published_at.astimezone(UTC)
+                ):
+                    continue
                 return True
         return False
 
@@ -257,13 +295,30 @@ class ShieldService:
         texts = [doc.title]
         with self._repo.connect() as conn:
             p_rows = conn.execute(
-                "SELECT text_content FROM passages WHERE document_version_id = ?",
+                "SELECT text_content, section FROM passages WHERE document_version_id = ?",
                 (doc.document_version_id,),
             ).fetchall()
             f_rows = conn.execute(
-                "SELECT row_label, column_label FROM financial_facts WHERE document_version_id = ?",
+                """
+                SELECT row_label, column_label, metric_label, table_title, locator_json
+                FROM financial_facts
+                WHERE document_version_id = ?
+                """,
                 (doc.document_version_id,),
             ).fetchall()
-        texts.extend(str(r["text_content"]) for r in p_rows)
-        texts.extend(f"{r['row_label']} {r['column_label']}" for r in f_rows)
+        for r in p_rows:
+            texts.append(f"{r['section'] or ''} {r['text_content']}")
+        for r in f_rows:
+            loc_excerpt = ""
+            loc_section = ""
+            try:
+                loc_obj = json.loads(r["locator_json"])
+                loc_excerpt = str(loc_obj.get("excerpt") or "")
+                loc_section = str(loc_obj.get("section") or "")
+            except Exception:
+                pass
+            texts.append(
+                f"{r['row_label']} {r['column_label']} {r['metric_label']} "
+                f"{r['table_title'] or ''} {loc_section} {loc_excerpt}"
+            )
         return texts

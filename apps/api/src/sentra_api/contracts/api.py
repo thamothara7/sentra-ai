@@ -77,6 +77,17 @@ class CompanyListResponse(BaseModel):
     companies: list[CompanySummary]
 
 
+class ShieldDecisionRef(BaseModel):
+    decision_id: str
+    document_version_id: str
+    decision: str
+    reason_code: str
+    reason_detail: str
+    review_outcome: str
+    needed_corroboration: str | None = None
+    decided_at: datetime
+
+
 class CompanyDetailResponse(BaseModel):
     company_id: str
     legal_name: str
@@ -87,6 +98,8 @@ class CompanyDetailResponse(BaseModel):
     cin: str | None = None
     documents: list[DocumentVersion]
     facts_count: int
+    shield_decisions: list[ShieldDecisionRef] = Field(default_factory=list)
+    last_snapshot_at: datetime | None = None
 
 
 class EvidenceItem(BaseModel):
@@ -204,6 +217,12 @@ class FeedItem(BaseModel):
     document_version_id: str | None = None
     run_id: str | None = None
     report_id: str | None = None
+    decision_id: str | None = None
+    review_outcome: str | None = None
+    needed_corroboration: str | None = None
+    provider: str | None = None
+    data_mode: str | None = None
+    excerpt_preview: str | None = None
     occurred_at: datetime
 
 

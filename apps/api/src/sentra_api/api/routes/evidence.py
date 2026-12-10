@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException, Query, status
 
 from sentra_api.api.deps import ServicesDep
+from sentra_api.atlas.parsers import MalformedDocumentError
 from sentra_api.contracts.api import (
     DocumentDetailResponse,
     EvidenceItem,
@@ -48,6 +49,7 @@ def query_evidence(
     metric_key: str | None = None,
     reporting_scope: str | None = None,
     as_of: str | None = None,
+    q: str | None = None,
     cutoff_mode: CutoffMode = "replay",
     include_unknown_publication_time: bool = Query(default=False),
 ) -> EvidenceQueryResponse:
@@ -60,6 +62,7 @@ def query_evidence(
         cutoff=cutoff_dt,
         cutoff_mode=cutoff_mode,
         include_unknown_publication_time=include_unknown_publication_time,
+        query=q,
     )
     items = [
         EvidenceItem(
@@ -123,10 +126,7 @@ def review_evidence_fact(
     try:
         result = services.repo.review_fact(fact_id, payload)
     except FactReviewUnitMismatchError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=str(exc),
-        ) from exc
+        raise MalformedDocumentError(str(exc)) from exc
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

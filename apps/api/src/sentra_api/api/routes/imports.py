@@ -61,7 +61,7 @@ def import_document_json(
 
 
 @router.post("/multipart", response_model=ImportResult)
-async def import_document_multipart(
+def import_document_multipart(
     response: Response,
     manifest_json: Annotated[str, Form(...)],
     file: Annotated[UploadFile, File(...)],
@@ -74,7 +74,7 @@ async def import_document_multipart(
     except ValidationError as exc:
         raise MalformedDocumentError(f"Malformed source manifest: {exc.errors()[0]['msg']}") from exc
 
-    raw_bytes = await file.read(services.settings.max_import_bytes + 1)
+    raw_bytes = file.file.read(services.settings.max_import_bytes + 1)
     if len(raw_bytes) > services.settings.max_import_bytes:
         raise MalformedDocumentError("Uploaded document exceeds maximum allowed size")
 

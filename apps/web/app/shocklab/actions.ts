@@ -6,11 +6,11 @@ export async function submitShock(
   reportId: string,
   payload: unknown,
 ): Promise<{ message: string; ok: boolean }> {
-  if (!/^rpt-[a-f0-9]{12}$/.test(reportId))
+  if (!/^rpt-[a-z0-9-]+$/i.test(reportId))
     return { message: "Invalid report ID.", ok: false };
   try {
     const event = await api<EventRecord>(
-      `/api/vault/reports/${reportId}/events`,
+      `/api/vault/reports/${encodeURIComponent(reportId)}/events`,
       payload,
     );
     revalidatePath("/shocklab");

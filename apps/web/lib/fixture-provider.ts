@@ -51,7 +51,7 @@ const annualResults: ResearchReport = {
   },
   profitability: {
     claimId: "demo-a-profitability",
-    status: "insufficient",
+    status: "insufficient_evidence",
     reason:
       "The excerpt supplies revenue. Comparable expenses or profit margins are needed to establish whether profitability improved.",
   },
@@ -81,7 +81,7 @@ const missingSource: ResearchReport = {
   },
   profitability: {
     claimId: "demo-b-profitability",
-    status: "insufficient",
+    status: "insufficient_evidence",
     reason:
       "The available summary has no comparable expense or margin figures.",
   },

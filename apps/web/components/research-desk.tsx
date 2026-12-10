@@ -82,22 +82,16 @@ export function ResearchDesk({
 }: DeskProps) {
   const router = useRouter();
   const [inspecting, setInspecting] = useState(false);
-  const storedReadingMode = useSyncExternalStore(
+  const readingMode = useSyncExternalStore(
     subscribePrefs,
     () => readStoredPref("sentra-reading-mode", "standard") as ReadingMode,
     () => "standard" as ReadingMode,
   );
-  const storedLanguage = useSyncExternalStore(
+  const language = useSyncExternalStore(
     subscribePrefs,
     () => readStoredPref("sentra-language", "en") as ExplanationLanguage,
     () => "en" as ExplanationLanguage,
   );
-  const [readingModeOverride, setReadingModeOverride] =
-    useState<ReadingMode | null>(null);
-  const [languageOverride, setLanguageOverride] =
-    useState<ExplanationLanguage | null>(null);
-  const readingMode = readingModeOverride ?? storedReadingMode;
-  const language = languageOverride ?? storedLanguage;
   const [active, setActive] = useState("finding");
   const compact = useSyncExternalStore(
     subscribeCompact,
@@ -331,6 +325,13 @@ export function ResearchDesk({
             </select>
           </div>
           <div className="field">
+            <label htmlFor="scope-filter">Scope</label>
+            <select id="scope-filter" name="scope" defaultValue={scope}>
+              <option value="Consolidated">Consolidated</option>
+              <option value="Standalone">Standalone</option>
+            </select>
+          </div>
+          <div className="field">
             <label htmlFor="as-of">As-of date</label>
             <input
               id="as-of"
@@ -460,7 +461,6 @@ export function ResearchDesk({
                 date={date}
                 readingMode={readingMode}
                 onReadingModeChange={(mode) => {
-                  setReadingModeOverride(mode);
                   try {
                     localStorage.setItem("sentra-reading-mode", mode);
                     window.dispatchEvent(new Event("sentra-prefs"));
@@ -468,7 +468,6 @@ export function ResearchDesk({
                 }}
                 language={language}
                 onLanguageChange={(lang) => {
-                  setLanguageOverride(lang);
                   try {
                     localStorage.setItem("sentra-language", lang);
                     window.dispatchEvent(new Event("sentra-prefs"));
@@ -515,6 +514,12 @@ export function ResearchDesk({
                         Compare versions ({vaultLatestVersion > 1 ? `v${vaultLatestVersion}` : "v1"})
                       </Link>
                       <Link
+                        href={`/vault?report=${encodeURIComponent(report.id)}`}
+                        className="secondary-btn"
+                      >
+                        Open in Vault
+                      </Link>
+                      <Link
                         href={`/evidence?company=${encodeURIComponent(report.companyId)}`}
                         className="secondary-btn"
                       >
@@ -529,6 +534,7 @@ export function ResearchDesk({
               <Evidence
                 modal={compact}
                 report={report}
+                onRetry={() => router.refresh()}
                 onClose={closeInspector}
               />
             ) : (
@@ -549,7 +555,8 @@ export function ResearchDesk({
             </p>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 16 }}>
               <Link className="text-action" href="/">
-                Open default demo report <ArrowRight size={15} />
+                {backendConnected ? "Reset filters & reopen desk" : "Open default demo report"}{" "}
+                <ArrowRight size={15} />
               </Link>
               {backendConnected && (
                 <button

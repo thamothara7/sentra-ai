@@ -162,10 +162,15 @@ test("full-stack journey: company selection, SSE report creation with Last-Event
   const evAxe = await new AxeBuilder({ page }).analyze();
   expect(evAxe.violations.map((v) => v.id)).toEqual([]);
 
-  // Open fact review drawer cleanly and verify unit-aware audit fields
+  // Open fact review drawer cleanly, verify unit-aware audit fields, and submit through the colon-id proxy
   await page.getByRole("button", { name: "Review cell" }).first().click();
   await expect(page.getByRole("button", { name: "Save cell audit" })).toBeVisible();
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.locator("#fr-outcome").selectOption("confirmed_checked");
+  await page
+    .getByLabel("Verification notes")
+    .fill("Verified cell locator and INR crore units in E2E test.");
+  await page.getByRole("button", { name: "Save cell audit" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Recorded confirmed_checked" })).toBeVisible();
 
   await page.goto("/overview");
   await expect(page.getByRole("heading", { name: "Workspace Overview" })).toBeVisible();
@@ -217,6 +222,14 @@ test("full-stack journey: company selection, SSE report creation with Last-Event
   );
   const quarantineAxe = await new AxeBuilder({ page }).analyze();
   expect(quarantineAxe.violations.map((v) => v.id)).toEqual([]);
+
+  const reviewLinks = page.getByRole("link", { name: "Review" });
+  await expect(reviewLinks.first()).toBeVisible();
+  await reviewLinks.first().click();
+  await expect(page.getByText("Decision reason:")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Return to filtered feed" })).toBeVisible();
+  await page.getByRole("link", { name: "Return to filtered feed" }).click();
+  await expect(page).toHaveURL(/\/feed\?quarantinedOnly=true/);
 
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "Workspace Settings" })).toBeVisible();
@@ -303,4 +316,21 @@ test("full-stack journey: company selection, SSE report creation with Last-Event
   );
   const shockAxe = await new AxeBuilder({ page }).analyze();
   expect(shockAxe.violations.map((v) => v.id)).toEqual([]);
+
+  // 10. Verify Research Vault v1 vs v2 version diff
+  const shockUrl = new URL(page.url());
+  const reportId = shockUrl.searchParams.get("report");
+  expect(reportId).toBeTruthy();
+  await page.goto(`/vault?report=${encodeURIComponent(reportId!)}&from=1&to=2`);
+  await expect(page.getByRole("heading", { name: "Research Vault" })).toBeVisible();
+  await expect(page.getByText(/Net difference: -5(\.00)? percentage points/)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Calculation receipts across versions" }),
+  ).toBeVisible();
+  await expect(page.locator("html")).toHaveJSProperty(
+    "scrollWidth",
+    page.viewportSize()!.width,
+  );
+  const vaultAxe = await new AxeBuilder({ page }).analyze();
+  expect(vaultAxe.violations.map((v) => v.id)).toEqual([]);
 });

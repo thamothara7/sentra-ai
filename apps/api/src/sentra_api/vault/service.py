@@ -16,7 +16,14 @@ from sentra_api.contracts.atlas import (
     SourceManifest,
 )
 from sentra_api.contracts.phase5 import ResearchReportRecord, VerifiedReportClaim
-from sentra_api.contracts.phase7 import ShockEvent, ShockSubmission, VaultSnapshot
+from sentra_api.contracts.phase7 import (
+    ShockEvent,
+    ShockSubmission,
+    VaultCompareClaimChange,
+    VaultCompareResponse,
+    VaultReportSummary,
+    VaultSnapshot,
+)
 from sentra_api.contracts.temporal import parse_as_of_cutoff
 from sentra_api.quant.service import compute_revenue_growth
 from sentra_api.risk.service import RiskService
@@ -76,6 +83,38 @@ class VaultService:
             raise VaultNotFound("Published report not found")
         return root
 
+    def list_reports(self) -> list[VaultReportSummary]:
+        with self.repo.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT report_json FROM research_reports
+                ORDER BY published_at DESC
+                """
+            ).fetchall()
+            summaries: list[VaultReportSummary] = []
+            for row in rows:
+                report = ResearchReportRecord.model_validate_json(row[0])
+                rev_row = conn.execute(
+                    "SELECT COUNT(*), COALESCE(MAX(version), 1) FROM vault_revisions WHERE report_id = ?",
+                    (report.report_id,),
+                ).fetchone()
+                rev_count = int(rev_row[0]) if rev_row else 0
+                max_ver = max(1, int(rev_row[1]) if rev_row else 1)
+                summaries.append(
+                    VaultReportSummary(
+                        report_id=report.report_id,
+                        run_id=report.run_id,
+                        company_id=report.company_id,
+                        question=report.question,
+                        data_mode=report.data_mode,
+                        latest_version=max_ver,
+                        versions_count=1 + rev_count,
+                        as_of=report.source_snapshot.as_of,
+                        published_at=report.published_at,
+                    )
+                )
+            return summaries
+
     def versions(self, report_id: str) -> list[VaultSnapshot]:
         root = self._root(report_id)
         with self.repo.connect() as conn:
@@ -95,6 +134,122 @@ class VaultService:
                 "SELECT event_json FROM shock_events WHERE report_id=? ORDER BY rowid", (report_id,)
             )
             return [ShockEvent.model_validate_json(row[0]) for row in rows]
+
+    def event_detail(self, report_id: str, event_id: str) -> ShockEvent:
+        self._root(report_id)
+        with self.repo.connect() as conn:
+            row = conn.execute(
+                "SELECT event_json FROM shock_events WHERE report_id=? AND event_id=?",
+                (report_id, event_id),
+            ).fetchone()
+            if row is None:
+                raise VaultNotFound(f"Shock event {event_id!r} not found for report {report_id!r}")
+            return ShockEvent.model_validate_json(row[0])
+
+    def compare_versions(
+        self,
+        report_id: str,
+        *,
+        from_version: int = 1,
+        to_version: int = 2,
+    ) -> VaultCompareResponse:
+        root = self._root(report_id)
+        snaps = self.versions(report_id)
+        by_ver = {s.version: s for s in snaps}
+        evts = self.events(report_id)
+        left = by_ver.get(from_version)
+        right = by_ver.get(to_version)
+
+        initiating_event = next(
+            (e for e in evts if e.new_version == to_version and e.outcome == "revised"),
+            None,
+        )
+
+        unavailable_reason: str | None = None
+        if len(snaps) < 2:
+            unavailable_reason = (
+                "A second report version is required for comparison; submit an accepted correction in ShockLab."
+            )
+        elif left is None and right is None:
+            unavailable_reason = f"Neither version v{from_version} nor v{to_version} exists for report {report_id}."
+        elif left is None:
+            unavailable_reason = f"Version v{from_version} is unavailable; keeping v{to_version} inspectable."
+        elif right is None:
+            unavailable_reason = f"Version v{to_version} is unavailable; keeping v{from_version} inspectable."
+
+        changes: list[VaultCompareClaimChange] = []
+        if left is not None and right is not None:
+            left_map = {c.candidate.claim_type: c for c in left.accepted_claims}
+            right_map = {c.candidate.claim_type: c for c in right.accepted_claims}
+            ordered_keys = list(dict.fromkeys([*left_map.keys(), *right_map.keys()]))
+            for key in ordered_keys:
+                lc = left_map.get(key)
+                rc = right_map.get(key)
+                if lc is None and rc is not None:
+                    changes.append(
+                        VaultCompareClaimChange(
+                            claim_key=key,
+                            status="added",
+                            current_claim_id=rc.claim_id,
+                            current_statement=rc.candidate.statement,
+                            current_value=rc.candidate.claimed_value,
+                            unit=rc.candidate.claimed_unit,
+                        )
+                    )
+                elif lc is not None and rc is None:
+                    changes.append(
+                        VaultCompareClaimChange(
+                            claim_key=key,
+                            status="withdrawn",
+                            previous_claim_id=lc.claim_id,
+                            previous_statement=lc.candidate.statement,
+                            previous_value=lc.candidate.claimed_value,
+                            unit=lc.candidate.claimed_unit,
+                        )
+                    )
+                elif lc is not None and rc is not None:
+                    prev_val = lc.candidate.claimed_value
+                    curr_val = rc.candidate.claimed_value
+                    same = (
+                        lc.candidate.statement == rc.candidate.statement
+                        and prev_val == curr_val
+                    )
+                    diff_pts = (
+                        curr_val - prev_val
+                        if prev_val is not None
+                        and curr_val is not None
+                        and (lc.candidate.formula_id == "pct_growth_v1" or rc.candidate.formula_id == "pct_growth_v1")
+                        else None
+                    )
+                    changes.append(
+                        VaultCompareClaimChange(
+                            claim_key=key,
+                            status="unchanged" if same else "changed",
+                            previous_claim_id=lc.claim_id,
+                            current_claim_id=rc.claim_id,
+                            previous_statement=lc.candidate.statement,
+                            current_statement=rc.candidate.statement,
+                            previous_value=prev_val,
+                            current_value=curr_val,
+                            unit=rc.candidate.claimed_unit or lc.candidate.claimed_unit,
+                            change_percentage_points=diff_pts,
+                        )
+                    )
+
+        return VaultCompareResponse(
+            report_id=report_id,
+            company_id=root.company_id,
+            question=root.question,
+            data_mode=root.data_mode,
+            from_version=from_version,
+            to_version=to_version,
+            available_versions=snaps,
+            left_snapshot=left,
+            right_snapshot=right,
+            initiating_event=initiating_event,
+            changed_claims=changes,
+            unavailable_reason=unavailable_reason,
+        )
 
     def submit(self, report_id: str, req: ShockSubmission) -> ShockEvent:
         started = perf_counter()
@@ -359,6 +514,7 @@ class VaultService:
         return parent.model_copy(
             update={
                 "version": event.new_version,
+                "initiating_event_id": event.event_id,
                 "growth_calculation": result,
                 "as_of": event.as_of,
                 "published_at": event.created_at,

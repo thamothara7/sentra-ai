@@ -121,36 +121,37 @@ class AtlasImportService:
         blob_relpath = self._blobs.write_bytes(raw_bytes, content_sha256)
         observed_at = manifest.observed_at or datetime.now(UTC)
 
-        doc_version, created = self._repo.save_document_bundle(
-            manifest=manifest,
-            content_sha256=content_sha256,
-            byte_size=len(raw_bytes),
-            media_type=media_type,
-            blob_relpath=blob_relpath,
-            observed_at=observed_at,
-            facts=facts,
-            passages=passages,
-            idempotency_key=idempotency_key,
-            request_fingerprint=request_fingerprint,
-        )
+        with self._repo.write_transaction():
+            doc_version, created = self._repo.save_document_bundle(
+                manifest=manifest,
+                content_sha256=content_sha256,
+                byte_size=len(raw_bytes),
+                media_type=media_type,
+                blob_relpath=blob_relpath,
+                observed_at=observed_at,
+                facts=facts,
+                passages=passages,
+                idempotency_key=idempotency_key,
+                request_fingerprint=request_fingerprint,
+            )
 
-        stored_facts = self._repo.list_facts_for_document(doc_version.document_version_id)
-        stored_passages = self._repo.list_passages_for_document(doc_version.document_version_id)
-        if created and self._shield is not None:
-            self._shield.evaluate_document(doc_version.document_version_id)
-        provider_id = "synthetic-fixture" if manifest.is_synthetic else "local-manifest"
-        self._repo.upsert_provider_status(
-            provider_id=provider_id,
-            provider_name=(
-                "Project-Authored Synthetic Twin"
-                if manifest.is_synthetic
-                else "Authorized Local Manifest Import"
-            ),
-            provider_kind="document_source",
-            status="healthy",
-            terms_summary=manifest.usage_basis,
-            success=True,
-        )
+            stored_facts = self._repo.list_facts_for_document(doc_version.document_version_id)
+            stored_passages = self._repo.list_passages_for_document(doc_version.document_version_id)
+            if created and self._shield is not None:
+                self._shield.evaluate_document(doc_version.document_version_id)
+            provider_id = "synthetic-fixture" if manifest.is_synthetic else "local-manifest"
+            self._repo.upsert_provider_status(
+                provider_id=provider_id,
+                provider_name=(
+                    "Project-Authored Synthetic Twin"
+                    if manifest.is_synthetic
+                    else "Authorized Local Manifest Import"
+                ),
+                provider_kind="document_source",
+                status="healthy",
+                terms_summary=manifest.usage_basis,
+                success=True,
+            )
 
         hand_checked_count = sum(1 for f in stored_facts if f.is_hand_checked)
         return ImportResult(

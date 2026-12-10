@@ -3,9 +3,8 @@
 export default function ErrorBoundary({ reset }: { reset: () => void }) {
   return (
     <main className="empty-report">
-      <span className="demo">DEMO DATA</span>
-      <h1>Report unavailable</h1>
-      <p className="muted">The workspace could not display this report.</p>
+      <h1>Workspace unavailable</h1>
+      <p className="muted">The requested view encountered a rendering or network error.</p>
       <button className="text-action" onClick={reset}>
         Try again
       </button>

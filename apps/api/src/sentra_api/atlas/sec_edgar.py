@@ -1,6 +1,7 @@
 """SEC EDGAR Form 6-K resolver and manifest builder using the restricted fetcher."""
 
 import json
+import re
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -71,6 +72,28 @@ def select_latest_6k_submission(
     )
 
 
+def _validate_cik(raw_cik: str) -> str:
+    cleaned = raw_cik.strip()
+    if not cleaned.isdigit() or len(cleaned) > 10 or int(cleaned) <= 0:
+        raise MalformedDocumentError(f"Invalid SEC CIK {raw_cik!r}: must be 1 to 10 numeric digits")
+    return cleaned.zfill(10)
+
+
+def _validate_exhibit_name(raw_name: str) -> str:
+    cleaned = raw_name.strip()
+    if (
+        not cleaned
+        or "/" in cleaned
+        or "\\" in cleaned
+        or ".." in cleaned
+        or "?" in cleaned
+        or "#" in cleaned
+        or not re.fullmatch(r"[A-Za-z0-9._-]+", cleaned)
+    ):
+        raise MalformedDocumentError(f"Invalid SEC exhibit filename {raw_name!r}")
+    return cleaned
+
+
 def import_infosys_6k_from_sec(
     *,
     fetcher: RemoteSourceFetcher,
@@ -81,7 +104,8 @@ def import_infosys_6k_from_sec(
     idempotency_key: str | None = None,
 ) -> ImportResult:
     """Fetch an authorized Form 6-K filing from SEC EDGAR and import via Atlas."""
-    padded_cik = cik.zfill(10)
+    padded_cik = _validate_cik(cik)
+    validated_exhibit = _validate_exhibit_name(exhibit_name) if exhibit_name is not None else None
     sub_url = f"https://data.sec.gov/submissions/CIK{padded_cik}.json"
     sub_bytes, _ = fetcher.fetch(
         provider_id="sec-edgar",
@@ -97,12 +121,11 @@ def import_infosys_6k_from_sec(
     selected = select_latest_6k_submission(submissions, accession_number=accession_number)
     acc_raw = str(selected["accession_number"])
     acc_no_hyphen = acc_raw.replace("-", "")
-    cik_int = str(int(cik))
+    if not re.fullmatch(r"[A-Za-z0-9-]+", acc_raw):
+        raise MalformedDocumentError(f"Invalid SEC accession number {acc_raw!r}")
+    cik_int = str(int(padded_cik))
 
-    target_doc = exhibit_name or str(selected.get("primary_document") or "")
-    if not target_doc:
-        raise MalformedDocumentError("SEC submission lacks primary document or exhibit name")
-
+    target_doc = validated_exhibit or _validate_exhibit_name(str(selected.get("primary_document") or ""))
     doc_url = f"https://www.sec.gov/Archives/edgar/data/{cik_int}/{acc_no_hyphen}/{target_doc}"
     doc_bytes, media_type = fetcher.fetch(
         provider_id="sec-edgar",
@@ -113,12 +136,20 @@ def import_infosys_6k_from_sec(
 
     published_dt, pub_status = _parse_sec_acceptance(selected.get("acceptance_datetime"))
     filing_date_str = selected.get("filing_date")
-    period_end = date.fromisoformat(filing_date_str) if filing_date_str else None
+    try:
+        period_end = date.fromisoformat(filing_date_str) if filing_date_str else None
+    except ValueError as exc:
+        raise MalformedDocumentError(f"Invalid SEC filingDate {filing_date_str!r}") from exc
     legal_name = str(submissions.get("name") or "Infosys Limited")
     tickers = submissions.get("tickers") or ["INFY"]
+    exhibit_slug = (
+        f"-{re.sub(r'[^a-z0-9]+', '-', validated_exhibit.lower()).strip('-')}"
+        if validated_exhibit
+        else ""
+    )
 
     manifest = SourceManifest(
-        document_id=f"sec-{padded_cik}-{acc_no_hyphen}".lower(),
+        document_id=f"sec-{padded_cik}-{acc_no_hyphen}{exhibit_slug}".lower(),
         title=f"{legal_name} Form 6-K ({selected.get('description') or target_doc})",
         filing_type="form_6k",
         issuer=IssuerInput(

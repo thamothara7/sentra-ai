@@ -1,6 +1,7 @@
 """Restricted outbound source adapter with bounded timeouts, retries, and policy checks."""
 
 import ipaddress
+import socket
 from urllib.parse import urlparse
 
 import httpx
@@ -22,11 +23,38 @@ class ProviderUnavailableError(Exception):
 
 
 def _is_blocked_ip(host: str) -> bool:
+    normalized = host.rstrip(".").lower()
+    if normalized in {"localhost", "localhost.localdomain"}:
+        return True
     try:
-        ip = ipaddress.ip_address(host)
+        ip = ipaddress.ip_address(normalized)
     except ValueError:
-        return host in {"localhost", "localhost.localdomain"}
-    return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+        return False
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
+def _resolves_to_blocked_ip(host: str) -> bool:
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return False
+    for info in infos:
+        raw_addr = info[4][0]
+        addr = raw_addr.split("%", 1)[0] if isinstance(raw_addr, str) else str(raw_addr)
+        if _is_blocked_ip(addr):
+            return True
+    return False
+
+
+def _is_sec_host(host: str) -> bool:
+    return host == "sec.gov" or host.endswith(".sec.gov")
 
 
 def _infer_media_type(content_type: str | None, url: str) -> MediaType:
@@ -63,24 +91,29 @@ class RemoteSourceFetcher:
         terms_summary: str,
     ) -> tuple[bytes, MediaType]:
         parsed = urlparse(url)
-        if parsed.scheme != "https" or not parsed.hostname:
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
             self._record_failure(
                 provider_id=provider_id,
                 provider_name=provider_name,
                 terms_summary=terms_summary,
                 error_code="invalid_source_url",
-                message="Remote source URL must use https:// with a valid hostname",
+                message="Remote source URL must use https:// with a valid hostname and no embedded credentials",
                 status="unavailable",
             )
             raise ProviderUnavailableError(
                 provider_id=provider_id,
                 error_code="invalid_source_url",
-                message="Remote source URL must use https:// with a valid hostname",
+                message="Remote source URL must use https:// with a valid hostname and no embedded credentials",
                 status_code=400,
             )
 
-        host = parsed.hostname.lower()
-        if _is_blocked_ip(host):
+        host = parsed.hostname.rstrip(".").lower()
+        if _is_blocked_ip(host) or (self._transport is None and _resolves_to_blocked_ip(host)):
             self._record_failure(
                 provider_id=provider_id,
                 provider_name=provider_name,
@@ -113,7 +146,7 @@ class RemoteSourceFetcher:
             )
 
         headers: dict[str, str] = {"Accept": "application/pdf, text/html, application/json"}
-        if host.endswith("sec.gov"):
+        if _is_sec_host(host):
             if not self._settings.sec_user_agent:
                 self._record_failure(
                     provider_id=provider_id,
@@ -135,12 +168,69 @@ class RemoteSourceFetcher:
         last_err: ProviderUnavailableError | None = None
         for _ in range(attempts):
             try:
-                with httpx.Client(
-                    timeout=self._settings.provider_timeout_seconds,
-                    follow_redirects=False,
-                    transport=self._transport,
-                ) as client:
-                    response = client.get(url, headers=headers)
+                with (
+                    httpx.Client(
+                        timeout=self._settings.provider_timeout_seconds,
+                        follow_redirects=False,
+                        transport=self._transport,
+                    ) as client,
+                    client.stream("GET", url, headers=headers) as response,
+                ):
+                    if response.status_code in {403, 406, 429}:
+                        last_err = ProviderUnavailableError(
+                            provider_id=provider_id,
+                            error_code=f"http_{response.status_code}",
+                            message=f"Provider {provider_id} denied or rate-limited request (HTTP {response.status_code})",
+                            status_code=502,
+                        )
+                        break
+
+                    if response.status_code >= 500:
+                        last_err = ProviderUnavailableError(
+                            provider_id=provider_id,
+                            error_code=f"http_{response.status_code}",
+                            message=f"Provider {provider_id} returned upstream error HTTP {response.status_code}",
+                            status_code=503,
+                        )
+                        continue
+
+                    if response.status_code != 200:
+                        last_err = ProviderUnavailableError(
+                            provider_id=provider_id,
+                            error_code=f"http_{response.status_code}",
+                            message=f"Provider {provider_id} returned unexpected HTTP {response.status_code}",
+                            status_code=502,
+                        )
+                        break
+
+                    declared_len = response.headers.get("content-length")
+                    if declared_len and declared_len.isdigit() and int(declared_len) > self._settings.max_import_bytes:
+                        last_err = ProviderUnavailableError(
+                            provider_id=provider_id,
+                            error_code="payload_too_large",
+                            message="Remote document exceeded maximum allowed import size",
+                            status_code=413,
+                        )
+                        break
+
+                    buf = bytearray()
+                    too_large = False
+                    for chunk in response.iter_bytes():
+                        buf.extend(chunk)
+                        if len(buf) > self._settings.max_import_bytes:
+                            too_large = True
+                            break
+                    if too_large:
+                        last_err = ProviderUnavailableError(
+                            provider_id=provider_id,
+                            error_code="payload_too_large",
+                            message="Remote document exceeded maximum allowed import size",
+                            status_code=413,
+                        )
+                        break
+
+                    raw_bytes = bytes(buf)
+                    response_content_type = response.headers.get("content-type")
             except httpx.TimeoutException:
                 last_err = ProviderUnavailableError(
                     provider_id=provider_id,
@@ -158,44 +248,7 @@ class RemoteSourceFetcher:
                 )
                 continue
 
-            if response.status_code in {403, 406, 429}:
-                last_err = ProviderUnavailableError(
-                    provider_id=provider_id,
-                    error_code=f"http_{response.status_code}",
-                    message=f"Provider {provider_id} denied or rate-limited request (HTTP {response.status_code})",
-                    status_code=502,
-                )
-                break
-
-            if response.status_code >= 500:
-                last_err = ProviderUnavailableError(
-                    provider_id=provider_id,
-                    error_code=f"http_{response.status_code}",
-                    message=f"Provider {provider_id} returned upstream error HTTP {response.status_code}",
-                    status_code=503,
-                )
-                continue
-
-            if response.status_code != 200:
-                last_err = ProviderUnavailableError(
-                    provider_id=provider_id,
-                    error_code=f"http_{response.status_code}",
-                    message=f"Provider {provider_id} returned unexpected HTTP {response.status_code}",
-                    status_code=502,
-                )
-                break
-
-            raw_bytes = response.content
-            if len(raw_bytes) > self._settings.max_import_bytes:
-                last_err = ProviderUnavailableError(
-                    provider_id=provider_id,
-                    error_code="payload_too_large",
-                    message="Remote document exceeded maximum allowed import size",
-                    status_code=413,
-                )
-                break
-
-            if host.endswith("sec.gov") and b"Undeclared Automated Tool" in raw_bytes:
+            if _is_sec_host(host) and b"Undeclared Automated Tool" in raw_bytes:
                 last_err = ProviderUnavailableError(
                     provider_id=provider_id,
                     error_code="sec_undeclared_tool",
@@ -204,7 +257,7 @@ class RemoteSourceFetcher:
                 )
                 break
 
-            media_type = _infer_media_type(response.headers.get("content-type"), url)
+            media_type = _infer_media_type(response_content_type, url)
             self._repo.upsert_provider_status(
                 provider_id=provider_id,
                 provider_name=provider_name,

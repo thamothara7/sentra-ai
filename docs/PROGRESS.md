@@ -234,10 +234,50 @@ Completed the remaining locally implementable workspace screens, feed aggregatio
 | `cd apps/web && npm run lint && npm run typecheck && npx next build --webpack && npm run test:e2e` | Passed; compiled all 12 page routes plus `/api/backend/[...path]` and passed all 6 Phase 2 offline Playwright tests (`3.7s`). |
 | Seeded `uvicorn` (`SENTRA_AUTO_SEED_DEMO=true`, `SENTRA_AUTO_SEED_PRICES=true`) + `cd apps/web && npm run test:shocklab` | 4 passed (`8.8s`) across desktop (`1440×900`) and phone (`390×844`), covering Tamil fallback toggle, `/companies`, `/companies/company-a-synthetic`, `/feed`, `/feed?quarantinedOnly=true`, `/settings`, `/overview`, reading modes, `/evidence`, `/council`, `/forecast`, `/risk`, `/shocklab`, and `/bench` with zero Axe violations and zero horizontal overflow. |
 
+## Post Phase 12 — Shared API access token — December 10, 2026
+
+Added optional instance-level bearer authentication for remote API deployments:
+
+- `SENTRA_API_ACCESS_TOKEN` is stored as a Pydantic `SecretStr`, requires 32 or more non-whitespace characters when set, and gates every `/api/*` request with a constant-time credential comparison. Invalid or missing credentials receive `401`; CORS preflight and public `/health` remain available for browser preflight and container health checks.
+- The Next.js backend proxy, server-rendered API helper (`lib/sentra-api-server.ts`, marked `server-only`), and ShockLab server API helper attach `SENTRA_BACKEND_ACCESS_TOKEN` server-side. The Render blueprint generates the API token, and README instructions require copying the value to the web host. Compose passes one local environment value to both services.
+- This is one shared installation credential, not per-user authentication or row-level access control. An unset token preserves local development and leaves the API open, so remote hosts must configure it.
+
+| Verification | Observed result |
+| --- | --- |
+| `apps/api/.venv/bin/ruff check --fix --config apps/api/pyproject.toml apps/api/src apps/api/tests` then full Ruff check | Fixed 11 import-order warnings (including the new test); all checks passed. |
+| `apps/api/.venv/bin/mypy --config-file apps/api/pyproject.toml apps/api/src apps/api/tests` | Passed with strict mode, 82 source files. |
+| `apps/api/.venv/bin/pytest -c apps/api/pyproject.toml apps/api/tests -v` | 44 passed, including required/invalid token, public health, CORS preflight/error headers, and token strength checks. |
+| `cd apps/web && npm run lint` and `cd apps/web && npm run typecheck` | Both passed. |
+| `cd apps/web && npx next build --webpack` | Passed and generated all 13 workspace/API routes. The default Turbopack build stalled at “Creating an optimized production build” in this environment and was stopped; the webpack build completed. |
+| `SENTRA_API_ORIGIN=http://127.0.0.1:8187 SENTRA_BACKEND_ACCESS_TOKEN=<temporary-test-token> ./node_modules/.bin/playwright test --config playwright.shocklab.config.ts integration/api-auth.spec.ts` | 6 passed across desktop and phone, covering the Next.js proxy, server-rendered Company Workspace, and ShockLab server fetch path. API requests without the token were rejected with `401`; browser requests through configured server paths succeeded. |
+
+## Post Phase 12 — Deep audit fixes, Research Vault, and Quarantine inspection — December 10, 2026
+
+Audited the backend (`apps/api`) and frontend (`apps/web`) against `UX_FLOWS.md`, `DESIGN.md`, `COMPONENTS.md`, `ARCHITECTURE.md`, and `SECURITY.md`, resolving identified bugs and completing missing UI workflows:
+
+- **Backend & Storage (`apps/api`)**:
+  - Fixed wheel-mode `_default_data_dir()` fallback and converted `model_api_key` to `SecretStr` (`config.py`); wrote raw source blobs via unique `.tmp` files with `0o400` permissions (`blob_store.py`); hardened SSRF host/credential/DNS/streaming size checks (`providers.py`) and SEC CIK/exhibit validation (`sec_edgar.py`); configured SQLite `busy_timeout = 10000`, atomic `write_transaction()`, `company_id`-scoped `document_versions` numbering + `UNIQUE(company_id, document_id, version_number)`, unit-checked fact review validation blocking `UNKNOWN` unit confirmation, and atomic `claim_paused_run_for_resume`.
+  - Fixed `_ENDED_MARCH_RE` quarter/half-year duration inference, word-boundary currency detection, `%` row exclusion, finite `Decimal` parenthetical negative parsing, safe spans, and duplicate `cell_id` disambiguation (`parsers.py`); extended Shield screening to HTML comments and JSON `financial_facts` fields (`shield/service.py`) plus temporal & origin corroboration checks (`corr.published_at <= doc.published_at`); fixed Quant latest-version margin/growth selection and Verifier statement number extraction (stripping dates/`FY2025-26`), normalized entity matching, unredacted passage entailment (`redact=False`), `profitability_assessment` fact/passage gating, `pct_growth_v1` period check, and `DERIVED_FROM` graph edges (`fact->doc`, `passage->doc`).
+  - Added Vault and Feed inspection endpoints (`GET /api/vault/reports`, `GET /api/vault/reports/{report_id}/compare`, `GET /api/vault/reports/{report_id}/events/{event_id}`), `q=` text filter on `GET /api/evidence`, `from_date`/`to_date`/unified quarantine dispositions and pre-limit `total` on `GET /api/feed`, `shield_decisions`/`last_snapshot_at` on `GET /api/companies/{company_id}`, Council `as_of` error handling and failed-run recording, Forecast positive lookback & synthetic-flag fixes, Risk duplicate-holding weight aggregation, container `/health` healthcheck (`Dockerfile` / `compose.yaml`), and `tests/test_bugfix_regressions.py`.
+- **Frontend Workspace (`apps/web`)**:
+  - Fixed `/api/backend/[...path]` `SEGMENT_RE` so colon-containing `fact_id` paths (`doc:fact:1`) work cleanly, along with `arrayBuffer()` forwarding and hop-by-hop header cleanup; fixed empty `?as_of=` serialization on `/forecast` and `/risk`; extended `extractApiErrorMessage`, SSE `stream_timeout` seamless resume and 4xx fast-fail, `keepTabInDialog` focus trapping across `a[href]`, anti-FOUC inline theme initialization, and mobile (`<= 440px`) toolbar spacing preserving `.mobile-shocklab-link`.
+  - Added **Research Vault** (`/vault`) version diff and calculation receipt table; added the interactive Quarantine detail review panel (`/feed?quarantinedOnly=true&event=...`) and feed date filters; expanded `/evidence` with search filter (`q=`), expandable source passages, and `DERIVED_FROM` impact traversal; expanded `/forecast` (`quant.margins` + inline SVG calibration reliability plot) and `/risk` (multi-holding rows + sector exposure breakdown); synced Report Tamil scope translation, Plain-language unit expansion, conditional open questions, and real mode/error surfacing across `/overview`, `/bench`, `/settings`, `/companies/[companyId]`, and `/council`.
+
+| Verification | Observed result |
+| --- | --- |
+| `cd apps/api && .venv/bin/ruff check . && .venv/bin/mypy src tests` | Passed (`All checks passed!`, `Success: no issues found in 83 source files`). |
+| `cd apps/api && .venv/bin/pytest -v` | 48 passed, 1 warning (`StarletteDeprecationWarning`) in `2.49s` (including `tests/test_bugfix_regressions.py`). |
+| `cd apps/api && PYTHONPATH=src .venv/bin/python -m sentra_api.evaluation.sentrabench --output /tmp/sentra-final-sentrabench.json` | Passed (`17/17` cases, `0` failed, `latency_ms_total: 172.327`, `external_model_calls: 0`, output cleaned). |
+| `cd apps/api && uv build --out-dir /tmp/sentra-final-dist` | Built `sentra_api-0.1.0-py3-none-any.whl` and `sentra_api-0.1.0.tar.gz` cleanly (output cleaned). |
+| `cd apps/web && npm run lint && npm run typecheck && npx next build --webpack` | Passed (`eslint`, `tsc --noEmit`, compiled all 14 routes including `/vault` and `/api/backend/[...path]`). |
+| `cd apps/web && npm run test:e2e` (FastAPI offline) | 6 passed (`3.5s`) across desktop (`1440×900`) and phone (`390×844`). |
+| Seeded `uvicorn` (`SENTRA_AUTO_SEED_DEMO=true`, `SENTRA_AUTO_SEED_PRICES=true`) + `cd apps/web && npm run test:shocklab` | 10 passed (`10.9s`) across desktop (`1440×900`) and phone (`390×844`), including ShockLab reload/quarantine checks, `fullstack.spec.ts` (colon-id cell audit submission, Feed Quarantine review, Vault `v1` vs `v2` diff), and zero Axe violations or horizontal overflow. |
+| Auth-enabled `uvicorn` (`SENTRA_API_ACCESS_TOKEN` set) + direct `curl /api/companies` + `SENTRA_BACKEND_ACCESS_TOKEN=... playwright test --config playwright.shocklab.config.ts integration/api-auth.spec.ts` | Unauthenticated direct API request returned `401`; 6 passed (`1.3s`) across desktop and phone via proxy, SSR, and ShockLab server actions. |
+
 ## Remaining validation
 
 - Obtain the official revised PromptWaves handbook to check submission fields and judging criteria.
-- The public Devfolio event page and schedule were checked on 10 December. The schedule lists the hackathon end at 8:00 PM IST that day, but the revised financial challenge handbook was unavailable on those pages. [Official event page](https://promptwaves.devfolio.co/), [official schedule](https://promptwaves.devfolio.co/schedule)
+- Public Devfolio pages rechecked on 10 December 2026 at 9:14 PM IST: the overview had only general event information and marked the hackathon live; the schedule page, set to Calcutta time, listed an end at 10:00 PM IST that day and results at 7:00 PM IST on 13 December; the Projects page showed zero submissions. No revised challenge handbook, judging weights, or required submission fields were exposed. See the updated [submission review](SUBMISSION.md). [Official event page](https://promptwaves.devfolio.co/), [official schedule](https://promptwaves.devfolio.co/schedule), [official projects page](https://promptwaves.devfolio.co/projects)
 - Evaluate reviewed genuine Indian filings and permitted market/news data before making real-corpus accuracy or false-positive claims.
-- Configure and measure a live model provider and authorized data feeds if those are part of the final deployment.
-- Verify a deployed URL in a browser before publishing it.
+- Configure and measure a live model provider (`SENTRA_MODEL_*`), `SENTRA_SEC_USER_AGENT`, and authorized price feeds if included in final deployment.
+- Verify Docker Compose (`compose.yaml`, Docker daemon unavailable locally) and the deployed production URL + `SENTRA_API_ORIGIN` / `SENTRA_BACKEND_ACCESS_TOKEN` wiring in a live browser.

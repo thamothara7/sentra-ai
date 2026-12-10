@@ -11,6 +11,19 @@ import { dateLabel, number } from "@/lib/research";
 export type ReadingMode = "standard" | "plain" | "detailed";
 export type ExplanationLanguage = "en" | "ta";
 
+function formatValueWithUnit(value: number, unit: string): string {
+  if (unit.startsWith("₹ ")) {
+    return `₹${number(value)} ${unit.slice(2)}`;
+  }
+  return `${number(value)} ${unit}`;
+}
+
+function tamilScopeLabel(scope: "Consolidated" | "Standalone" | "Other"): string {
+  if (scope === "Standalone") return "தனிப்பட்ட கணக்குகள்";
+  if (scope === "Consolidated") return "ஒருங்கிணைந்த கணக்குகள்";
+  return "பிற கணக்குகள்";
+}
+
 export function Report({
   report,
   date,
@@ -31,6 +44,13 @@ export function Report({
   const { revenue, document } = report;
   const receipt = revenue.status === "supported" ? revenue.receipt : null;
   const isTamil = language === "ta";
+  const maxBar = receipt
+    ? Math.max(
+        Math.abs(receipt.previous.value),
+        Math.abs(receipt.current.value),
+        1,
+      )
+    : 1;
   return (
     <article className="report" aria-labelledby="report-title">
       <div className="report-heading">
@@ -41,8 +61,15 @@ export function Report({
         <h1 id="report-title">Annual performance</h1>
         <p className="muted">
           {document.scope} accounts{" "}
-          {isTamil ? "· ஒருங்கிணைந்த கணக்குகள் " : ""}
+          {isTamil && (
+            <span lang="ta">· {tamilScopeLabel(document.scope)} </span>
+          )}
           <span aria-hidden="true">·</span> As of {dateLabel(date)}
+          <span aria-hidden="true"> · </span>
+          {report.mode}
+          {report.executionMode
+            ? ` · ${report.executionMode === "authorized_live" ? "Authorized live model" : "Deterministic fixture synthesis"}`
+            : ""}
         </p>
         {(onReadingModeChange || onLanguageChange) && (
           <div
@@ -94,13 +121,17 @@ export function Report({
           </div>
         )}
         {isTamil && (
-          <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
-            தமிழ் விளக்கம்: {document.scope} கணக்குகளில் வருவாய் வளர்ச்சி (ஆதரிக்கப்பட்ட கணக்கீடு) மற்றும் லாபத்தன்மை கேள்வி காட்டப்பட்டுள்ளன. மூல ஆவண உரையும் எண்களும் ஆங்கிலத்தில் (English fallback) மாற்றமின்றி காட்டப்படுகின்றன.
+          <p lang="ta" className="muted" style={{ fontSize: 13, marginTop: 8 }}>
+            தமிழ் விளக்கம்: {tamilScopeLabel(document.scope)} அடிப்படையில் வருவாய் வளர்ச்சி (ஆதரிக்கப்பட்ட கணக்கீடு) மற்றும் திறந்த கேள்வி காட்டப்பட்டுள்ளன. மூல ஆவண உரையும் எண்களும் ஆங்கிலத்தில் (English fallback) மாற்றமின்றி காட்டப்படுகின்றன.
           </p>
         )}
         {readingMode === "plain" && (
           <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
-            Plain-language guide: <strong>{document.scope}</strong> combines the parent company and all subsidiaries into one set of accounts. Percentage growth compares how much higher or lower the newer year&apos;s revenue is relative to the prior year.
+            Plain-language guide: <strong>{document.scope}</strong> means{" "}
+            {document.scope === "Standalone"
+              ? "the parent legal entity on its own (excluding subsidiaries)"
+              : "the parent company and all subsidiaries combined into one set of accounts"}
+            . Percentage growth compares how much higher or lower the newer period&apos;s revenue is relative to the prior period, and <strong>percentage points</strong> measure the arithmetic difference between two percentages when a report is revised (e.g., 20% to 15% is −5 percentage points).
           </p>
         )}
         {readingMode === "detailed" && (
@@ -120,7 +151,13 @@ export function Report({
       >
         <div className="section-title">
           <h2 id="finding-title">
-            {isTamil ? "Revenue growth · வருவாய் வளர்ச்சி" : "Revenue growth"}
+            {isTamil ? (
+              <>
+                Revenue growth · <span lang="ta">வருவாய் வளர்ச்சி</span>
+              </>
+            ) : (
+              "Revenue growth"
+            )}
           </h2>
           <span className={receipt ? "status supported" : "status review"}>
             {receipt ? <Check size={14} /> : <CircleAlert size={14} />}
@@ -134,8 +171,9 @@ export function Report({
               <span>%</span>
             </div>
             <p className="lead">
-              Revenue grew from ₹{number(receipt.previous.value)} crore to ₹
-              {number(receipt.current.value)} crore.
+              Revenue {receipt.percentage < 0 ? "declined" : "grew"} from{" "}
+              {formatValueWithUnit(receipt.previous.value, receipt.unit)} to{" "}
+              {formatValueWithUnit(receipt.current.value, receipt.unit)}.
             </p>
           </>
         ) : (
@@ -161,13 +199,13 @@ export function Report({
           </div>
           <table className="revenue-table">
             <caption className="sr-only">
-              Annual consolidated revenue in crore Indian rupees
+              {document.scope} revenue comparison in {receipt.unit}
             </caption>
             <thead className="sr-only">
               <tr>
                 <th scope="col">Period</th>
                 <th scope="col">Relative amount</th>
-                <th scope="col">Revenue (₹ crore)</th>
+                <th scope="col">Revenue ({receipt.unit})</th>
               </tr>
             </thead>
             <tbody>
@@ -179,13 +217,7 @@ export function Report({
                       <div
                         className="bar-fill"
                         style={{
-                          width:
-                            (100 * cell.value) /
-                              Math.max(
-                                receipt.previous.value,
-                                receipt.current.value,
-                              ) +
-                            "%",
+                          width: `${(100 * Math.max(0, Math.abs(cell.value))) / maxBar}%`,
                         }}
                       />
                     </div>
@@ -205,15 +237,29 @@ export function Report({
       >
         <div className="section-title">
           <h2 id="questions-title">Open question</h2>
-          <span className="review status">
-            <CircleAlert size={14} /> Insufficient evidence
-          </span>
+          {report.profitability ? (
+            <span className="review status">
+              <CircleAlert size={14} /> Insufficient evidence
+            </span>
+          ) : (
+            <span className="supported status">
+              <Check size={14} /> Evidence gaps resolved
+            </span>
+          )}
         </div>
-        <h3>Did profitability improve?</h3>
-        <p className="muted">{report.profitability.reason}</p>
-        {report.profitability.neededEvidence && (
+        {report.profitability ? (
+          <>
+            <h3>{report.profitability.question || "Did profitability improve?"}</h3>
+            <p className="muted">{report.profitability.reason}</p>
+            {report.profitability.neededEvidence && (
+              <p className="muted">
+                Needed evidence: {report.profitability.neededEvidence}
+              </p>
+            )}
+          </>
+        ) : (
           <p className="muted">
-            Needed evidence: {report.profitability.neededEvidence}
+            No unresolved evidence gaps were recorded for this published snapshot.
           </p>
         )}
       </section>

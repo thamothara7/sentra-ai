@@ -18,7 +18,7 @@ from sentra_api.shield.fact_policy import fact_is_publishable
 from sentra_api.storage.phase4_repo import Phase4Repository
 from sentra_api.storage.sqlite import SentraRepository
 
-_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
 _STOPWORDS = frozenset(
     {
         "a",
@@ -163,6 +163,12 @@ class LensService:
             query_tokens=query_tokens,
             passages=scoped_passages,
         )[: request.limit]
+        if not ranked_raw and not query_tokens and not facts and scoped_passages:
+            ordered_p = sorted(
+                scoped_passages,
+                key=lambda p: (p.page_number, p.paragraph_index, p.passage_id),
+            )[: request.limit]
+            ranked_raw = [(p, 0.0) for p in ordered_p]
 
         ranked_passages = [
             RankedPassage(

@@ -20,6 +20,8 @@ export interface StreamRunOptions {
   onComplete: (complete: RunCompletePayload) => void;
 }
 
+class FatalSseError extends Error {}
+
 export async function consumeRunEventsStream({
   runId,
   initialLastSequence = 0,
@@ -53,13 +55,18 @@ export async function consumeRunEventsStream({
         },
       );
       if (!response.ok || !response.body) {
-        throw new Error(`SSE stream failed with HTTP ${response.status}`);
+        const msg = `SSE stream failed with HTTP ${response.status}`;
+        if ([400, 401, 403, 404, 422].includes(response.status)) {
+          throw new FatalSseError(msg);
+        }
+        throw new Error(msg);
       }
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
       let completed: RunCompletePayload | null = null;
+      let streamTimedOut = false;
 
       const processBlock = (rawBlock: string) => {
         const block = rawBlock.trim();
@@ -87,6 +94,10 @@ export async function consumeRunEventsStream({
           }
         } else if (eventName === "run_complete") {
           completed = payload as RunCompletePayload;
+        } else if (eventName === "stream_timeout") {
+          streamTimedOut = true;
+          const seq = Number(payload?.last_sequence ?? lastSequence);
+          if (seq > lastSequence) lastSequence = seq;
         }
       };
 
@@ -107,9 +118,21 @@ export async function consumeRunEventsStream({
         onComplete(completed);
         return completed;
       }
+      if (streamTimedOut) {
+        onReconnect?.(
+          lastSequence,
+          attempts,
+          "Stream window rotated; resuming cleanly",
+        );
+        await new Promise((resolve) => setTimeout(resolve, reconnectDelayMs));
+        continue;
+      }
       throw new Error("SSE stream closed before terminal run_complete event");
     } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
+      if (
+        (error instanceof DOMException && error.name === "AbortError") ||
+        error instanceof FatalSseError
+      ) {
         throw error;
       }
       attempts += 1;

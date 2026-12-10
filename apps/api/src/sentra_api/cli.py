@@ -6,12 +6,13 @@ import sys
 from pathlib import Path
 
 from sentra_api.api.deps import build_services
+from sentra_api.api.routes.sources import resolve_provider_statuses
 from sentra_api.atlas.parsers import MalformedDocumentError
 from sentra_api.atlas.providers import ProviderUnavailableError
 from sentra_api.atlas.sec_edgar import import_infosys_6k_from_sec
 from sentra_api.atlas.service import UnauthorizedImportError
 from sentra_api.config import SentraSettings
-from sentra_api.contracts.api import EvidenceItem, EvidenceQueryResponse, SourceStatusResponse
+from sentra_api.contracts.api import EvidenceItem, EvidenceQueryResponse
 from sentra_api.contracts.atlas import MediaType, SourceManifest
 from sentra_api.contracts.temporal import parse_as_of_cutoff
 from sentra_api.storage.sqlite import IdempotencyConflictError
@@ -70,6 +71,8 @@ def build_parser() -> argparse.ArgumentParser:
     ev = sub.add_parser("evidence", help="Query imported evidence with optional cutoff.")
     ev.add_argument("--company-id", default=None)
     ev.add_argument("--as-of", default=None)
+    ev.add_argument("--cutoff-mode", choices=["replay", "public"], default="replay")
+    ev.add_argument("--reporting-scope", choices=["Consolidated", "Standalone", "Other"], default=None)
     ev.add_argument("--metric-key", default=None)
     ev.add_argument("--include-unknown-publication-time", action="store_true")
     return parser
@@ -124,33 +127,8 @@ def main(argv: list[str] | None = None) -> int:
             print(res.model_dump_json(indent=2))
             return 0
 
-        if args.command == "import-sec-6k":
-            res = import_infosys_6k_from_sec(
-                fetcher=services.fetcher,
-                atlas=services.atlas,
-                cik=args.cik,
-                accession_number=args.accession_number,
-                exhibit_name=args.exhibit_name,
-                idempotency_key=args.idempotency_key,
-            )
-            print(res.model_dump_json(indent=2))
-            return 0
-
         if args.command == "sources-status":
-            providers, events, counts = services.repo.list_source_statuses()
-            out = SourceStatusResponse(
-                overall_status=(
-                    "degraded"
-                    if any(p.status in {"unavailable", "degraded"} for p in providers)
-                    else "ok"
-                ),
-                documents_total=counts["total"],
-                synthetic_documents_count=counts["synthetic"],
-                genuine_documents_count=counts["genuine"],
-                unknown_publication_time_count=counts["unknown_pub"],
-                providers=providers,
-                recent_import_events=events,
-            )
+            out = resolve_provider_statuses(services.repo, services.settings)
             print(out.model_dump_json(indent=2))
             return 0
 
@@ -159,12 +137,15 @@ def main(argv: list[str] | None = None) -> int:
             pairs, passages, excl_unk, excl_cut = services.repo.query_evidence(
                 company_id=args.company_id,
                 metric_key=args.metric_key,
+                reporting_scope=args.reporting_scope,
                 cutoff=cutoff,
+                cutoff_mode=args.cutoff_mode,
                 include_unknown_publication_time=args.include_unknown_publication_time,
             )
             ev_out = EvidenceQueryResponse(
                 company_id=args.company_id,
                 as_of=args.as_of,
+                cutoff_mode=args.cutoff_mode,
                 include_unknown_publication_time=args.include_unknown_publication_time,
                 excluded_unknown_publication_count=excl_unk,
                 excluded_cutoff_count=excl_cut,

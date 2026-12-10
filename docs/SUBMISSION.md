@@ -1,8 +1,8 @@
 # Sentra submission review
 
-This review uses the eight product requirements recorded in [PRODUCT.md](PRODUCT.md). The official revised PromptWaves challenge handbook is absent from the repository and was not available on the public event pages checked. Its judging weights and required submission fields still need confirmation.
+This review uses the eight product requirements recorded in [PRODUCT.md](PRODUCT.md). The official revised PromptWaves challenge handbook is absent from the repository. On 10 December 2026, the public Devfolio overview contained the general 24-hour event description and FAQ, but no challenge brief, judging weights, or required submission fields; the Projects page showed zero submissions. These event pages do not establish that this product matches the challenge requirements.
 
-The official Devfolio event page describes a 24-hour online hackathon, and its schedule lists the event end at **8:00 PM IST on 10 December 2026**. Those pages provide general event information and a code-of-conduct link. [Official event page](https://promptwaves.devfolio.co/), [official schedule](https://promptwaves.devfolio.co/schedule)
+The official Devfolio event page describes a 24-hour online hackathon. Its schedule page, set to Calcutta time (UTC+05:30), lists the start at 6:00 PM IST on 9 December, the end at **10:00 PM IST on 10 December 2026**, and results at 7:00 PM IST on 13 December. At the check time (9:14 PM IST on 10 December), the overview said “Applications closed” and “Hackathon is live.” [Official event page](https://promptwaves.devfolio.co/), [official schedule](https://promptwaves.devfolio.co/schedule), [official projects page](https://promptwaves.devfolio.co/projects)
 
 ## Requirement status
 
@@ -50,7 +50,7 @@ The [Indian disclosure investigation](INDIAN_DISCLOSURE_RESEARCH.md) also exerci
 
 ## Before external submission
 
-- Obtain the revised challenge handbook and compare every required deliverable and judging criterion to this matrix. Check the event deadline on the official schedule.
+- Obtain the revised challenge handbook from the organizers and compare every required deliverable and judging criterion to this matrix. The public Devfolio pages checked on 10 December did not include it; this repository does not record the handbook's requirements.
 - Confirm data rights for the intended public deployment. The SEC path needs a valid contact email, and Indian prices/news need licensed sources or clearly labelled demonstration data.
 - Run a reviewed Indian-filing corpus, record citation correctness and mistaken rejection rates, and evaluate live-model cost and latency if live inference is used.
 - Verify a real deployed URL in a browser before adding it to the README. There is no verified deployment URL in this repository.

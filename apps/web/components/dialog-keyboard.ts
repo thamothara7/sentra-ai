@@ -4,7 +4,7 @@ import type { KeyboardEvent } from "react";
 export function keepTabInDialog(event: KeyboardEvent<HTMLDialogElement>) {
   if (event.key !== "Tab") return;
   const controls = event.currentTarget.querySelectorAll<HTMLElement>(
-    "button:not(:disabled), input:not(:disabled), summary",
+    'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])',
   );
   const first = controls[0];
   const last = controls[controls.length - 1];

@@ -39,12 +39,12 @@ _METRIC_ALIASES: list[tuple[re.Pattern[str], str]] = [
 _FY_SHORT_RE = re.compile(r"^FY\s*(\d{2})$", re.I)
 _FY_LONG_RE = re.compile(r"^FY\s*(\d{4})(?:[-/](\d{2,4}))?$", re.I)
 _ENDED_MARCH_RE = re.compile(
-    r"(?:year|quarter|three months|months)?\s*ended\s+(?:march\s+31|31\s+march),?\s*(\d{4})",
+    r"(?:(year|quarter|three\s+months|3\s+months|six\s+months|6\s+months|nine\s+months|9\s+months|twelve\s+months|12\s+months)\s+)?ended\s+(?:march\s+31|31\s+march),?\s*(\d{4})",
     re.I,
 )
 _BARE_YEAR_RE = re.compile(r"^(20\d{2})$")
 _ISO_DATE_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
-_NUMBER_RE = re.compile(r"^\(?[₹$€]?\s*-?\s*\d[\d,]*(?:\.\d+)?\)?$")
+_NUMBER_RE = re.compile(r"^\(?[₹$€]?\s*\(?-?\s*\d[\d,]*(?:\.\d+)?\)?\)?$")
 _IGNORED_DECORATOR_TOKENS = {"-", "—", "–", "na", "n/a", "nil", "₹", "$", "€", "rs.", "rs", "*"}
 
 
@@ -67,8 +67,10 @@ def _parse_decimal(raw_text: str) -> Decimal | None:
         return None
     if not _NUMBER_RE.match(text):
         return None
-    negative = text.startswith("(") and text.endswith(")")
-    cleaned = text.strip("()₹$€,").replace(",", "")
+    if text.count("(") != text.count(")"):
+        return None
+    negative = "(" in text and ")" in text
+    cleaned = text.replace("(", "").replace(")", "").lstrip("₹$€").replace(",", "")
     if cleaned.startswith("-"):
         negative = not negative
         cleaned = cleaned[1:]
@@ -76,7 +78,19 @@ def _parse_decimal(raw_text: str) -> Decimal | None:
         val = Decimal(cleaned)
     except InvalidOperation:
         return None
+    if not val.is_finite():
+        return None
     return -val if negative else val
+
+
+def _safe_span(raw_value: object, *, max_span: int = 64) -> int:
+    try:
+        span = int(str(raw_value or 1).strip())
+    except ValueError as exc:
+        raise MalformedDocumentError(f"Invalid HTML table span attribute {raw_value!r}") from exc
+    if span < 1 or span > max_span:
+        raise MalformedDocumentError(f"Unsupported HTML table span {span} (must be 1..{max_span})")
+    return span
 
 
 def _resolve_period(
@@ -113,10 +127,19 @@ def _resolve_period(
 
     m_march = _ENDED_MARCH_RE.search(col)
     if m_march:
-        end_year = int(m_march.group(1))
+        qualifier = re.sub(r"\s+", " ", (m_march.group(1) or "").strip().lower())
+        end_year = int(m_march.group(2))
+        if qualifier in {"quarter", "three months", "3 months"}:
+            p_start = date(end_year, 1, 1)
+        elif qualifier in {"six months", "6 months"}:
+            p_start = date(end_year - 1, 10, 1)
+        elif qualifier in {"nine months", "9 months"}:
+            p_start = date(end_year - 1, 7, 1)
+        else:
+            p_start = date(end_year - 1, 4, 1)
         return (
             col,
-            date(end_year - 1, 4, 1),
+            p_start,
             date(end_year, 3, 31),
         )
 
@@ -147,11 +170,12 @@ def _detect_unit(
     manifest: SourceManifest,
 ) -> tuple[str, str, str]:
     lowered = header_text.lower()
-    if ("₹" in header_text or "inr" in lowered or "rs" in lowered) and "crore" in lowered:
+    has_inr = "₹" in header_text or re.search(r"\b(?:inr|rs\.?)\b", lowered) is not None
+    if has_inr and "crore" in lowered:
         return "INR", "crore", "₹ crore"
-    if ("₹" in header_text or "inr" in lowered) and "lakh" in lowered:
+    if has_inr and "lakh" in lowered:
         return "INR", "lakh", "₹ lakh"
-    if ("$" in header_text or "usd" in lowered) and "million" in lowered:
+    if ("$" in header_text or re.search(r"\busd\b", lowered) is not None) and "million" in lowered:
         return "USD", "million", "$ million"
     return (
         manifest.default_currency,
@@ -165,14 +189,24 @@ def _detect_row_unit(
     table_unit: tuple[str, str, str],
 ) -> tuple[str, str, str]:
     """Override statement-wide money units for explicit non-monetary rows."""
-    label = re.sub(r"\s+", " ", row_label).lower()
+    label = re.sub(r"\s+", " ", row_label).lower().strip()
     currency, _, _ = table_unit
     symbol = {"INR": "₹", "USD": "$", "EUR": "€"}.get(currency, currency)
-    if re.search(r"\b(earnings|dividend|book value|net asset value) per (equity )?share\b", label):
+    if re.search(
+        r"\b((?:earnings|dividend|book value|net asset value)\s+per\s+(?:equity\s+)?share|(?:basic|diluted)\s+eps|eps)\b",
+        label,
+    ):
         return currency, "per_share", f"{symbol} per share"
     if re.search(r"\b(number of (equity )?shares|weighted average number of (equity )?shares)\b", label):
         return "NONE", "shares", "shares"
-    if "%" in label or "per cent" in label or "percent" in label:
+    if (
+        "(%" in label
+        or "in %" in label
+        or "per cent" in label
+        or "percent" in label
+        or label.endswith("%")
+        or re.search(r"\b(margin|growth|yield|roe|roce|roa)\b", label)
+    ):
         return "NONE", "percent", "%"
     if "(times)" in label or "(x)" in label or re.search(r"\b(ratio|multiple)\b", label):
         return "NONE", "times", "×"
@@ -275,6 +309,7 @@ def _extract_table_facts(
         )
 
     extracted: list[FinancialFact] = []
+    cell_counts: dict[str, int] = {}
     for row in rows[1:]:
         padded = [re.sub(r"\s+", " ", c).strip() for c in row]
         if not padded or not padded[0]:
@@ -293,13 +328,19 @@ def _extract_table_facts(
             if raw_cell.endswith("%"):
                 cell_currency, cell_scale, cell_display = "NONE", "percent", "%"
                 numeric_cell = raw_cell[:-1]
+            elif re.fullmatch(r"\([^)]+%\)", raw_cell):
+                cell_currency, cell_scale, cell_display = "NONE", "percent", "%"
+                numeric_cell = f"({raw_cell[1:-2].strip()})"
             val = _parse_decimal(numeric_cell)
             if val is None:
                 raise MalformedDocumentError(
                     f"Unparseable numeric cell {raw_cell!r} at page {page_number}, "
                     f"table {table_index}, row {row_label!r}, column {col_label!r}"
                 )
-            cell_id = f"p{page_number}-t{table_index}-{_slugify(row_label)}-{_slugify(col_label)}"
+            base_cell_id = f"p{page_number}-t{table_index}-{_slugify(row_label)}-{_slugify(col_label)}"
+            count = cell_counts.get(base_cell_id, 0) + 1
+            cell_counts[base_cell_id] = count
+            cell_id = base_cell_id if count == 1 else f"{base_cell_id}-{count}"
             excerpt = f"{row_label} | {col_label}: {raw_cell} ({cell_display})"
             extracted.append(
                 FinancialFact(
@@ -470,8 +511,8 @@ def _parse_html(raw_bytes: bytes, manifest: SourceManifest) -> tuple[list[Financ
                             while (r_idx, c_idx) in grid:
                                 c_idx += 1
                             txt = re.sub(r"\s+", " ", cell.get_text(" ", strip=True)).strip()
-                            rowspan = max(1, int(str(cell.get("rowspan") or 1)))
-                            colspan = max(1, int(str(cell.get("colspan") or 1)))
+                            rowspan = _safe_span(cell.get("rowspan"))
+                            colspan = _safe_span(cell.get("colspan"))
                             for dr in range(rowspan):
                                 for dc in range(colspan):
                                     grid[(r_idx + dr, c_idx + dc)] = txt if dr == 0 else ""
@@ -607,6 +648,8 @@ def _parse_json_filing(
             raise MalformedDocumentError(f"Fact at index {idx} must be an object")
         try:
             val = Decimal(str(item["value"]))
+            if not val.is_finite():
+                raise ValueError("Fact value must be finite")
             p_end = date.fromisoformat(str(item["period_end"]))
             p_start = date.fromisoformat(str(item["period_start"])) if item.get("period_start") else None
             loc = CellLocator.model_validate(item["locator"])

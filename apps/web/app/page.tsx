@@ -5,10 +5,9 @@ import {
   getDeskSelection,
 } from "@/lib/fixture-provider";
 import { todayIstDate, type ResearchReport } from "@/lib/research";
+import { backendOfflineMessage, serverApiFetch } from "@/lib/sentra-api-server";
 import {
-  backendOfflineMessage,
   mapApiReportToDeskReport,
-  serverApiFetch,
   type CompanySummary,
   type FactDetailResponse,
   type ResearchRunDetailResponse,
@@ -93,7 +92,12 @@ export default async function Page({
         error = "Choose a listed company and a valid as-of date.";
       } else {
         const candidateRun = runIdParam
-          ? apiRuns.find((r) => r.run_id === runIdParam) ?? null
+          ? apiRuns.find(
+              (r) =>
+                r.run_id === runIdParam &&
+                r.company_id === selectedCompany &&
+                (!r.as_of || r.as_of <= selectedDate),
+            ) ?? null
           : apiRuns.find(
               (r) =>
                 r.company_id === selectedCompany &&
@@ -157,6 +161,26 @@ export default async function Page({
         />
       );
     }
+  }
+
+  if (backendConnected && apiCompanies.length === 0) {
+    return (
+      <ResearchDesk
+        key="live-empty"
+        companies={[]}
+        company=""
+        date={rawDate ?? todayIstDate()}
+        scope={scope}
+        cutoffMode={cutoffMode}
+        report={null}
+        error="Connected to Research API, but Atlas currently has 0 imported companies. Import an authorized filing first."
+        backendConnected={true}
+        backendError={null}
+        sourceStatus={sourceStatus}
+        activeRun={null}
+        vaultLatestVersion={1}
+      />
+    );
   }
 
   const company = rawCompany ?? defaultSelection.company;

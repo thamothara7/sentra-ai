@@ -24,7 +24,21 @@ from sentra_api.shield.service import classify_sentiment
 from sentra_api.storage.phase4_repo import Phase4Repository
 from sentra_api.storage.sqlite import SentraRepository
 
-_FY_REF_RE = re.compile(r"\bFY\s*(\d{2,4})\b", re.IGNORECASE)
+_FY_REF_RE = re.compile(r"\bFY\s*\d{2,4}(?:[-/]\d{2,4})?\b", re.IGNORECASE)
+_YEAR_RANGE_RE = re.compile(r"\b20\d{2}[-/]\d{2,4}\b")
+_MONTH_NAMES = (
+    r"(?:january|jan|february|feb|march|mar|april|apr|may|june|jun|"
+    r"july|jul|august|aug|september|sep|sept|october|oct|november|nov|december|dec)"
+)
+_FULL_DATE_RE = re.compile(
+    rf"\b(?:{_MONTH_NAMES}\s+\d{{1,2}},?\s+\d{{4}}|\d{{1,2}}\s+{_MONTH_NAMES},?\s+\d{{4}}|\d{{4}}-\d{{2}}-\d{{2}})\b",
+    re.IGNORECASE,
+)
+_CONTEXT_YEAR_RE = re.compile(
+    r"\b(?:in|year|cy|calendar\s+year|ended|as\s+of|for)\s+20\d{2}\b",
+    re.IGNORECASE,
+)
+_LEGAL_ENTITY_SUFFIXES = frozenset({"ltd", "limited", "inc", "corp", "corporation", "plc", "pvt", "private", "co"})
 _YEAR_REF_RE = re.compile(r"\b(20\d{2})\b")
 _NUM_TOKEN_RE = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
 _WORD_RE = re.compile(r"[a-z]{3,}")
@@ -60,56 +74,78 @@ _DECLINE_WORDS = frozenset({"declined", "decline", "decreased", "decrease", "fel
 
 
 def _normalize_unit_text(unit_str: str) -> tuple[str, str] | None:
-    lower = unit_str.lower()
+    lower = re.sub(r"\s+", " ", unit_str.lower()).strip()
     if "per share" in lower and ("₹" in unit_str or "inr" in lower):
         return "INR", "per_share"
     if "per share" in lower and ("$" in unit_str or "usd" in lower):
         return "USD", "per_share"
-    if lower.strip() in {"shares", "number of shares"}:
+    if "per share" in lower and ("€" in unit_str or "eur" in lower):
+        return "EUR", "per_share"
+    if "per share" in lower and ("£" in unit_str or "gbp" in lower):
+        return "GBP", "per_share"
+    if lower in {"shares", "number of shares"}:
         return "NONE", "shares"
-    if lower.strip() in {"%", "percent", "per cent"}:
+    if lower in {"%", "percent", "per cent"}:
         return "NONE", "percent"
-    if lower.strip() in {"times", "×"}:
+    if lower in {"times", "×"}:
         return "NONE", "times"
-    if ("₹" in unit_str or "inr" in lower or "rs" in lower) and "crore" in lower:
+    if ("₹" in unit_str or re.search(r"\b(?:inr|rs\.?)\b", lower)) and "crore" in lower:
         return "INR", "crore"
-    if ("₹" in unit_str or "inr" in lower) and "lakh" in lower:
+    if ("₹" in unit_str or re.search(r"\b(?:inr|rs\.?)\b", lower)) and "lakh" in lower:
         return "INR", "lakh"
+    if ("₹" in unit_str or re.search(r"\b(?:inr|rs\.?)\b", lower)) and "million" in lower:
+        return "INR", "million"
+    if ("$" in unit_str or "usd" in lower) and "billion" in lower:
+        return "USD", "billion"
     if ("$" in unit_str or "usd" in lower) and "million" in lower:
         return "USD", "million"
+    if ("€" in unit_str or "eur" in lower) and "million" in lower:
+        return "EUR", "million"
+    if ("€" in unit_str or "eur" in lower) and "billion" in lower:
+        return "EUR", "billion"
+    if ("£" in unit_str or "gbp" in lower) and "million" in lower:
+        return "GBP", "million"
     return None
 
 
 def _extract_statement_numbers(statement: str) -> list[Decimal]:
-    cleaned = _FY_REF_RE.sub(" ", statement)
+    cleaned = _FULL_DATE_RE.sub(" ", statement)
+    cleaned = _FY_REF_RE.sub(" ", cleaned)
+    cleaned = _YEAR_RANGE_RE.sub(" ", cleaned)
+    cleaned = _CONTEXT_YEAR_RE.sub(" ", cleaned)
     nums: list[Decimal] = []
     for match in _NUM_TOKEN_RE.findall(cleaned):
         raw = match.replace(",", "")
         val = Decimal(raw)
-        # Skip plain calendar years (e.g., 2025, 2026) when comparing financial amounts
-        if val == int(val) and Decimal("2015") <= val <= Decimal("2035"):
+        if not val.is_finite():
             continue
         nums.append(val)
     return nums
 
 
 def _fact_period_aliases(fact: FinancialFact) -> set[str]:
-    end_yr = str(fact.period_end.year)
-    fy_short = f"FY{end_yr[-2:]}"
-    return {
-        fact.period_label.lower(),
-        end_yr.lower(),
-        fy_short.lower(),
-    }
+    aliases = {fact.period_label.lower()}
+    days = (fact.period_end - fact.period_start).days if fact.period_start else None
+    if days is None or days >= 300:
+        end_yr = str(fact.period_end.year)
+        fy_short = f"FY{end_yr[-2:]}"
+        aliases.add(end_yr.lower())
+        aliases.add(fy_short.lower())
+    return aliases
 
 
 def _statement_fy_tokens(statement: str) -> set[str]:
     tokens: set[str] = set()
-    for m in _FY_REF_RE.findall(statement):
-        tokens.add(f"fy{m[-2:]}".lower())
+    for m in re.findall(r"\bFY\s*(?:20)?(\d{2})(?:[-/]\d{2,4})?\b", statement, re.IGNORECASE):
+        tokens.add(f"fy{m}".lower())
     for yr in _YEAR_REF_RE.findall(statement):
         tokens.add(yr.lower())
     return tokens
+
+
+def _normalize_entity_tokens(name: str) -> tuple[str, ...]:
+    tokens = [t for t in re.findall(r"[a-z0-9]+", name.lower()) if t not in _LEGAL_ENTITY_SUFFIXES]
+    return tuple(tokens) if tokens else tuple(re.findall(r"[a-z0-9]+", name.lower()))
 
 
 class VerifierService:
@@ -125,6 +161,7 @@ class VerifierService:
 
         cited_facts: list[FinancialFact] = []
         cited_passages: list[PassageRecord] = []
+        raw_passages: list[PassageRecord] = []
         docs_by_id: dict[str, DocumentVersion] = {}
         missing_ids: list[str] = []
 
@@ -138,12 +175,14 @@ class VerifierService:
                 docs_by_id[doc.document_version_id] = doc
 
         for pid in candidate.cited_passage_ids:
-            p_found = self._p4.get_passage_with_document(pid)
-            if p_found is None:
+            p_found = self._p4.get_passage_with_document(pid, redact=True)
+            p_raw = self._p4.get_passage_with_document(pid, redact=False)
+            if p_found is None or p_raw is None:
                 missing_ids.append(pid)
             else:
                 passage, doc = p_found
                 cited_passages.append(passage)
+                raw_passages.append(p_raw[0])
                 docs_by_id[doc.document_version_id] = doc
 
         checks: list[VerificationCheckResult] = []
@@ -207,7 +246,7 @@ class VerifierService:
         num_ok, num_detail, receipt = self._check_numerical_agreement(
             candidate=candidate,
             cited_facts=cited_facts,
-            cited_passages=cited_passages,
+            cited_passages=raw_passages,
         )
         checks.append(
             VerificationCheckResult(check_name="numerical_agreement", passed=num_ok, detail=num_detail)
@@ -218,7 +257,8 @@ class VerifierService:
         # 7. Statement Entailment Check
         ent_ok, ent_detail = self._check_statement_entailment(
             candidate=candidate,
-            cited_passages=cited_passages,
+            cited_facts=cited_facts,
+            cited_passages=raw_passages,
             docs=list(docs_by_id.values()),
             receipt=receipt,
         )
@@ -382,7 +422,9 @@ class VerifierService:
                 allowed_names.add(issuer.ticker.lower())
 
         claimed = candidate.claimed_entity.strip().lower()
-        if claimed not in allowed_names and not any(claimed in n or n in claimed for n in allowed_names):
+        claimed_tokens = _normalize_entity_tokens(claimed)
+        allowed_token_sets = {_normalize_entity_tokens(name) for name in allowed_names}
+        if not claimed or (claimed not in allowed_names and claimed_tokens not in allowed_token_sets):
             return (
                 False,
                 f"Claimed entity {candidate.claimed_entity!r} does not match company {candidate.company_id!r}.",
@@ -509,6 +551,15 @@ class VerifierService:
                 return False, f"Cannot compare distinct metrics {prev.metric_key} vs {curr.metric_key}.", None
             if prev.period_end >= curr.period_end:
                 return False, "Growth operands must have strictly increasing period_end dates.", None
+            if prev.period_start and curr.period_start:
+                prev_days = (prev.period_end - prev.period_start).days
+                curr_days = (curr.period_end - curr.period_start).days
+                if abs(prev_days - curr_days) > 10:
+                    return (
+                        False,
+                        f"Period duration mismatch: {prev.period_label} ({prev_days}d) vs {curr.period_label} ({curr_days}d).",
+                        None,
+                    )
             if prev.value_decimal == Decimal("0"):
                 return False, "Growth calculation has a zero denominator.", None
 
@@ -558,6 +609,15 @@ class VerifierService:
                     f"Value mismatch: cited fact is {target.value_decimal}, claim asserts {candidate.claimed_value}.",
                     None,
                 )
+            allowed_fact_nums = {abs(f.value_decimal) for f in cited_facts} | {f.value_decimal for f in cited_facts}
+            allowed_fact_nums.update({candidate.claimed_value, abs(candidate.claimed_value)})
+            for stmt_num in _extract_statement_numbers(candidate.statement):
+                if stmt_num not in allowed_fact_nums and abs(stmt_num) not in allowed_fact_nums:
+                    return (
+                        False,
+                        f"Statement number {stmt_num} disagrees with cited fact value {target.value_decimal}.",
+                        None,
+                    )
             return True, f"Cited fact value verified ({target.value_decimal}).", None
 
         # Narrative disclosure check against cited passages/facts
@@ -578,12 +638,35 @@ class VerifierService:
     def _check_statement_entailment(
         *,
         candidate: CandidateClaim,
+        cited_facts: list[FinancialFact],
         cited_passages: list[PassageRecord],
         docs: list[DocumentVersion],
         receipt: CalculationReceipt | None,
     ) -> tuple[bool, str]:
         if not cited_passages and receipt is None and not docs:
             return False, "No cited evidence to support statement entailment."
+
+        if candidate.claim_type == "profitability_assessment":
+            profit_metrics = {
+                "net_profit",
+                "operating_profit",
+                "gross_profit",
+                "ebitda",
+                "total_expenses",
+                "gross_margin",
+                "operating_margin",
+                "net_margin",
+            }
+            has_profit_fact = any(f.metric_key in profit_metrics for f in cited_facts)
+            has_profit_passage = any(
+                re.search(r"\b(profit|margin|expense|cost|ebitda|earnings)\b", p.text_content, re.IGNORECASE)
+                for p in cited_passages
+            )
+            if not has_profit_fact and not has_profit_passage:
+                return (
+                    False,
+                    "Profitability claim requires profit, margin, or expense evidence (not revenue alone).",
+                )
 
         stmt_words = set(_WORD_RE.findall(candidate.statement.lower()))
         if receipt is not None:
@@ -594,8 +677,7 @@ class VerifierService:
 
         if cited_passages:
             passage_text = " ".join(p.text_content for p in cited_passages)
-            doc_titles = " ".join(d.title for d in docs)
-            evidence_words = set(_WORD_RE.findall(f"{passage_text} {doc_titles}".lower())) - _STOPWORDS
+            evidence_words = set(_WORD_RE.findall(passage_text.lower())) - _STOPWORDS
             claim_keywords = stmt_words - _STOPWORDS
             overlap = claim_keywords & evidence_words
             if len(overlap) < 2 and receipt is None:
@@ -728,6 +810,14 @@ class VerifierService:
                 GraphEdge(
                     edge_id=f"edge-{uuid.uuid4().hex[:12]}",
                     from_node_id=fact_node_id,
+                    edge_type="DERIVED_FROM",
+                    to_node_id=f"doc:{fact.document_version_id}",
+                )
+            )
+            edges.append(
+                GraphEdge(
+                    edge_id=f"edge-{uuid.uuid4().hex[:12]}",
+                    from_node_id=fact_node_id,
                     edge_type=rel_type,
                     to_node_id=claim_node_id,
                 )
@@ -742,6 +832,14 @@ class VerifierService:
                     company_id=passage.company_id,
                     label=f"{passage.section} (p.{passage.page_number})",
                     metadata={"document_version_id": passage.document_version_id},
+                )
+            )
+            edges.append(
+                GraphEdge(
+                    edge_id=f"edge-{uuid.uuid4().hex[:12]}",
+                    from_node_id=p_node_id,
+                    edge_type="DERIVED_FROM",
+                    to_node_id=f"doc:{passage.document_version_id}",
                 )
             )
             edges.append(

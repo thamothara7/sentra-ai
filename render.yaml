@@ -11,6 +11,8 @@ services:
       mountPath: /var/data
       sizeGB: 1
     envVars:
+      - key: SENTRA_API_ACCESS_TOKEN
+        generateValue: true
       - key: SENTRA_DATA_DIR
         value: /var/data
       - key: SENTRA_AUTO_SEED_DEMO
@@ -18,4 +20,4 @@ services:
       - key: SENTRA_AUTO_SEED_PRICES
         value: "true"
       - key: SENTRA_CORS_ORIGINS
-        value: https://sentra-ai-khaki.vercel.app
+        sync: false

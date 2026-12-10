@@ -15,6 +15,13 @@ class PriceObservationInput(BaseModel):
     close_price: Decimal
     adjusted_close: Decimal | None = None
 
+    @field_validator("close_price", "adjusted_close")
+    @classmethod
+    def _finite_price(cls, value: Decimal | None) -> Decimal | None:
+        if value is not None and not value.is_finite():
+            raise ValueError("Price value must be finite")
+        return value
+
 
 class PriceSeriesImportRequest(BaseModel):
     """Authorized dated price series import with explicit license and provenance."""
@@ -29,6 +36,13 @@ class PriceSeriesImportRequest(BaseModel):
     observed_at: datetime | None = None
     permissions: PermissionMatrix
     observations: list[PriceObservationInput] = Field(min_length=1)
+
+    @field_validator("published_at", "observed_at")
+    @classmethod
+    def _require_tz(cls, value: datetime | None) -> datetime | None:
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise ValueError("timestamp must include timezone information")
+        return value
 
     @field_validator("company_id", "provider", "usage_basis", "attribution")
     @classmethod

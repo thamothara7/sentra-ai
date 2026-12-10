@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-const SEGMENT_RE = /^[a-zA-Z0-9._-]+$/;
+const SEGMENT_RE = /^[a-zA-Z0-9._:-]+$/;
 
 async function forward(
   request: NextRequest,
@@ -28,10 +28,14 @@ async function forward(
   if (contentType) headers.set("content-type", contentType);
   const lastEventId = request.headers.get("last-event-id");
   if (lastEventId) headers.set("last-event-id", lastEventId);
+  const backendToken = process.env.SENTRA_BACKEND_ACCESS_TOKEN?.trim();
+  if (backendToken) headers.set("authorization", `Bearer ${backendToken}`);
 
   const method = request.method;
   const body =
-    method === "GET" || method === "HEAD" ? undefined : await request.text();
+    method === "GET" || method === "HEAD"
+      ? undefined
+      : await request.arrayBuffer();
 
   try {
     const upstream = await fetch(upstreamUrl, {
@@ -49,7 +53,6 @@ async function forward(
         headers: {
           "Content-Type": "text/event-stream; charset=utf-8",
           "Cache-Control": "no-cache, no-transform",
-          Connection: "keep-alive",
           "X-Accel-Buffering": "no",
         },
       });

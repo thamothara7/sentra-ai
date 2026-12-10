@@ -91,7 +91,7 @@ class Phase5Repository:
     ) -> RunEvent:
         now_dt = datetime.now(UTC)
         event_id = f"revt-{uuid.uuid4().hex[:12]}"
-        with self._repo.connect() as conn:
+        with self._repo.write_transaction() as conn:
             seq_row = conn.execute(
                 "SELECT COALESCE(MAX(sequence), 0) + 1 FROM run_events WHERE run_id = ?",
                 (run_id,),
@@ -171,6 +171,22 @@ class Phase5Repository:
                     run_id,
                 ),
             )
+
+    def claim_paused_run_for_resume(
+        self, *, run_id: str, checkpoint: dict[str, Any]
+    ) -> bool:
+        """Atomically transition a paused run to running so concurrent resumes cannot race."""
+        now = datetime.now(UTC).isoformat()
+        with self._repo.write_transaction() as conn:
+            cur = conn.execute(
+                """
+                UPDATE council_runs
+                SET status = 'running', checkpoint_json = ?, updated_at = ?
+                WHERE run_id = ? AND status = 'paused'
+                """,
+                (json.dumps(checkpoint), now, run_id),
+            )
+            return cur.rowcount == 1
 
     def save_role_output(
         self,

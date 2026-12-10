@@ -14,13 +14,13 @@ export interface ProviderStatusItem {
 
 export interface ImportEventRecord {
   event_id: string;
-  outcome: string;
-  detail: string;
+  idempotency_key: string | null;
+  document_version_id: string | null;
   company_id: string | null;
   provider: string | null;
-  source_url: string | null;
-  content_sha256: string | null;
-  occurred_at: string;
+  outcome: string;
+  detail: string;
+  created_at: string;
 }
 
 export interface SourceStatusResponse {
@@ -63,7 +63,7 @@ export interface DocumentVersionRecord {
   title: string;
   filing_type: string;
   company_id: string;
-  reporting_scope: "Consolidated" | "Standalone";
+  reporting_scope: "Consolidated" | "Standalone" | "Other";
   period_label: string;
   period_start: string | null;
   period_end: string | null;
@@ -80,6 +80,17 @@ export interface DocumentVersionRecord {
   permissions: PermissionMatrix;
 }
 
+export interface ShieldDecisionSummary {
+  decision_id: string;
+  document_version_id: string;
+  decision: string;
+  reason_code: string;
+  reason_detail: string;
+  review_outcome: string;
+  needed_corroboration: string | null;
+  decided_at: string;
+}
+
 export interface CompanyDetailResponse {
   company_id: string;
   legal_name: string;
@@ -90,6 +101,8 @@ export interface CompanyDetailResponse {
   cin: string | null;
   documents: DocumentVersionRecord[];
   facts_count: number;
+  shield_decisions?: ShieldDecisionSummary[];
+  last_snapshot_at?: string | null;
 }
 
 export interface FactLocator {
@@ -99,6 +112,8 @@ export interface FactLocator {
   column: string;
   cell_id: string;
   excerpt: string;
+  table_title?: string | null;
+  section?: string | null;
 }
 
 export interface FinancialFactRecord {
@@ -107,7 +122,7 @@ export interface FinancialFactRecord {
   company_id: string;
   metric_key: string;
   metric_label: string;
-  reporting_scope: "Consolidated" | "Standalone";
+  reporting_scope: "Consolidated" | "Standalone" | "Other";
   period_label: string;
   period_start: string | null;
   period_end: string;
@@ -289,7 +304,7 @@ export interface SourceSnapshot {
   company_id: string;
   as_of: string | null;
   cutoff_mode: "replay" | "public";
-  reporting_scope: "Consolidated" | "Standalone";
+  reporting_scope: "Consolidated" | "Standalone" | "Other";
   eligible_document_ids: string[];
   independent_origin_count: number;
   excluded_quarantined_ids: string[];
@@ -325,7 +340,7 @@ export interface ResearchRunSummary {
   question: string;
   as_of: string | null;
   cutoff_mode: "replay" | "public";
-  reporting_scope: "Consolidated" | "Standalone";
+  reporting_scope: "Consolidated" | "Standalone" | "Other";
   status:
     | "running"
     | "paused"
@@ -393,7 +408,7 @@ export interface PriceObservationRecord {
 export interface QuantReceiptSuiteResponse {
   company_id: string;
   as_of: string | null;
-  reporting_scope: "Consolidated" | "Standalone";
+  reporting_scope: "Consolidated" | "Standalone" | "Other";
   revenue_growth: GrowthCalculationResult;
   net_profit_growth: GrowthCalculationResult;
   margins: {
@@ -570,6 +585,12 @@ export interface FeedItemRecord {
   document_version_id: string | null;
   run_id: string | null;
   report_id: string | null;
+  decision_id?: string | null;
+  review_outcome?: string | null;
+  needed_corroboration?: string | null;
+  provider?: string | null;
+  data_mode?: string | null;
+  excerpt_preview?: string | null;
   occurred_at: string;
 }
 
@@ -577,6 +598,97 @@ export interface FeedResponse {
   total: number;
   quarantined_count: number;
   items: FeedItemRecord[];
+}
+
+export interface VaultReportSummaryRecord {
+  report_id: string;
+  run_id: string;
+  company_id: string;
+  question: string;
+  data_mode: DataMode;
+  latest_version: number;
+  versions_count: number;
+  as_of: string | null;
+  published_at: string;
+}
+
+export interface VaultSnapshotRecord {
+  report_id: string;
+  version: number;
+  company_id: string;
+  question: string;
+  data_mode: DataMode;
+  as_of: string | null;
+  accepted_claims: VerifiedReportClaim[];
+  growth_calculation: GrowthCalculationResult;
+  source_document_ids: string[];
+  published_at: string;
+  initiating_event_id?: string | null;
+}
+
+export interface VaultCompareClaimChangeRecord {
+  claim_key: string;
+  status: "changed" | "added" | "withdrawn" | "unchanged";
+  previous_claim_id: string | null;
+  current_claim_id: string | null;
+  previous_statement: string | null;
+  current_statement: string | null;
+  previous_value: string | null;
+  current_value: string | null;
+  unit: string | null;
+  change_percentage_points: string | null;
+}
+
+export interface VaultCompareResponseRecord {
+  report_id: string;
+  company_id: string;
+  question: string;
+  data_mode: DataMode;
+  from_version: number;
+  to_version: number;
+  available_versions: VaultSnapshotRecord[];
+  left_snapshot: VaultSnapshotRecord | null;
+  right_snapshot: VaultSnapshotRecord | null;
+  initiating_event: {
+    event_id: string;
+    created_at: string;
+    as_of: string;
+    outcome: string;
+    reason: string;
+    new_version: number | null;
+    corroborating_document_ids: string[];
+  } | null;
+  changed_claims: VaultCompareClaimChangeRecord[];
+  unavailable_reason: string | null;
+}
+
+export function extractApiErrorMessage(
+  data: unknown,
+  fallback: string,
+): string {
+  if (!data || typeof data !== "object") return fallback;
+  const obj = data as Record<string, unknown>;
+  if (typeof obj.message === "string" && obj.message) return obj.message;
+  if (typeof obj.unavailable_reason === "string" && obj.unavailable_reason) {
+    return obj.unavailable_reason;
+  }
+  if (typeof obj.detail === "string" && obj.detail) return obj.detail;
+  if (Array.isArray(obj.detail)) {
+    const joined = obj.detail
+      .map((entry) => {
+        if (!entry || typeof entry !== "object") return "";
+        const item = entry as { loc?: unknown[]; msg?: string };
+        if (!item.msg) return "";
+        const loc = Array.isArray(item.loc)
+          ? `${item.loc.join(".")}: `
+          : "";
+        return `${loc}${item.msg}`;
+      })
+      .filter(Boolean)
+      .join("; ");
+    if (joined) return joined;
+  }
+  return fallback;
 }
 
 export class ApiClientError extends Error {
@@ -588,53 +700,6 @@ export class ApiClientError extends Error {
     this.status = status;
     this.errorCode = errorCode;
   }
-}
-
-export function apiOrigin(): string {
-  return (process.env.SENTRA_API_ORIGIN || "http://127.0.0.1:8000").replace(
-    /\/$/,
-    "",
-  );
-}
-
-export function backendOfflineMessage(cause?: unknown): string {
-  const configured = Boolean(process.env.SENTRA_API_ORIGIN?.trim());
-  if (
-    !configured &&
-    (process.env.VERCEL === "1" || process.env.NODE_ENV === "production")
-  ) {
-    return "Research API is unreachable because SENTRA_API_ORIGIN is not set on this deployment (defaulting to http://127.0.0.1:8000). Deploy apps/api and set SENTRA_API_ORIGIN in environment settings.";
-  }
-  if (cause instanceof Error && cause.message) {
-    return cause.message;
-  }
-  return `Research API unavailable at ${apiOrigin()}.`;
-}
-
-export async function serverApiFetch<T>(
-  path: string,
-  init?: RequestInit,
-): Promise<T> {
-  const response = await fetch(`${apiOrigin()}${path}`, {
-    ...init,
-    cache: "no-store",
-    signal: AbortSignal.timeout(4000),
-    headers: {
-      ...(init?.body ? { "Content-Type": "application/json" } : {}),
-      ...init?.headers,
-    },
-  });
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new ApiClientError(
-      err.message ||
-        (typeof err.detail === "string" ? err.detail : null) ||
-        `Backend returned HTTP ${response.status}.`,
-      response.status,
-      err.error_code ?? null,
-    );
-  }
-  return response.json();
 }
 
 export async function clientApiFetch<T>(
@@ -652,11 +717,11 @@ export async function clientApiFetch<T>(
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new ApiClientError(
-      data.message ||
-        (typeof data.detail === "string" ? data.detail : null) ||
-        `API returned HTTP ${response.status}.`,
+      extractApiErrorMessage(data, `API returned HTTP ${response.status}.`),
       response.status,
-      data.error_code ?? null,
+      typeof (data as { error_code?: unknown }).error_code === "string"
+        ? ((data as { error_code: string }).error_code)
+        : null,
     );
   }
   return data as T;
@@ -670,9 +735,11 @@ export function mapApiReportToDeskReport(
 ): ResearchReport {
   const g = report.growth_calculation;
   const primaryClaim = report.accepted_claims[0];
-  const openQ = report.open_questions[0];
+  const openQ = report.open_questions[0] ?? null;
 
   const doc = prevFactDetail?.document || currFactDetail?.document;
+  const missingSourceFacts =
+    g.status === "computed" && (!prevFactDetail || !currFactDetail);
   const hasSupported =
     g.status === "computed" &&
     g.previous_value !== null &&
@@ -691,6 +758,8 @@ export function mapApiReportToDeskReport(
     question: report.question,
     executiveSummary: report.executive_summary,
     disagreementSummary: report.disagreement_summary,
+    claimCount: report.accepted_claims.length,
+    sourceMissing: missingSourceFacts,
     document: {
       id: doc?.document_id ?? report.source_snapshot.eligible_document_ids[0] ?? report.report_id,
       version: doc?.version_label ?? "v1",
@@ -742,17 +811,19 @@ export function mapApiReportToDeskReport(
           status: "insufficient",
           claimId: primaryClaim?.claim_id ?? `${report.report_id}-rev`,
           referenceId: g.current_fact_id ?? g.previous_fact_id ?? report.report_id,
-          reason:
-            g.unavailable_reason ||
-            "Comparable revenue cells could not be resolved from eligible pre-cutoff filings.",
+          reason: missingSourceFacts
+            ? "Cited revenue calculation cells could not be retrieved from Evidence Store."
+            : g.unavailable_reason ||
+              "Comparable revenue cells could not be resolved from eligible pre-cutoff filings.",
         },
-    profitability: {
-      claimId: openQ?.question_id ?? "oq-profitability",
-      status: "insufficient",
-      reason:
-        openQ?.reason ??
-        "Comparable expense or margin disclosures are unavailable for both periods.",
-      neededEvidence: openQ?.needed_evidence,
-    },
+    profitability: openQ
+      ? {
+          claimId: openQ.question_id,
+          question: openQ.question,
+          status: "insufficient_evidence",
+          reason: openQ.reason,
+          neededEvidence: openQ.needed_evidence,
+        }
+      : null,
   };
 }

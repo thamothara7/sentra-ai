@@ -1,10 +1,7 @@
 import Link from "next/link";
 import { WorkspaceShell } from "@/components/workspace-shell";
-import {
-  backendOfflineMessage,
-  serverApiFetch,
-  type CompanySummary,
-} from "@/lib/sentra-api";
+import { backendOfflineMessage, serverApiFetch } from "@/lib/sentra-api-server";
+import type { CompanySummary } from "@/lib/sentra-api";
 
 export const dynamic = "force-dynamic";
 

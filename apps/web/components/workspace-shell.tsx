@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   Activity,
+  Archive,
   BookOpen,
   Building2,
   ChevronRight,
@@ -32,6 +33,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { keepTabInDialog } from "./dialog-keyboard";
 
 export interface ReportSectionLink {
@@ -51,6 +53,7 @@ interface WorkspaceShellProps {
     | "/forecast"
     | "/risk"
     | "/shocklab"
+    | "/vault"
     | "/bench"
     | "/settings";
   routeLabel: string;
@@ -67,19 +70,35 @@ interface WorkspaceShellProps {
 const ROUTES: {
   href: WorkspaceShellProps["currentRoute"];
   name: string;
+  kind: string;
   Icon: LucideIcon;
 }[] = [
-  { href: "/overview", name: "Overview", Icon: LayoutDashboard },
-  { href: "/", name: "Research Desk", Icon: BookOpen },
-  { href: "/companies", name: "Companies", Icon: Building2 },
-  { href: "/council", name: "AI Council", Icon: Users },
-  { href: "/evidence", name: "Evidence & Graph", Icon: FileSearch },
-  { href: "/feed", name: "Intelligence Feed", Icon: Radio },
-  { href: "/forecast", name: "Forecast", Icon: TrendingUp },
-  { href: "/risk", name: "Risk Lab", Icon: Scale },
-  { href: "/shocklab", name: "ShockLab", Icon: Activity },
-  { href: "/bench", name: "SentraBench", Icon: FlaskConical },
-  { href: "/settings", name: "Settings", Icon: Settings },
+  { href: "/overview", name: "Overview", kind: "Workspace home", Icon: LayoutDashboard },
+  { href: "/", name: "Research Desk", kind: "Research report", Icon: BookOpen },
+  { href: "/companies", name: "Companies", kind: "Issuer registry", Icon: Building2 },
+  { href: "/council", name: "AI Council", kind: "Synthesis & runs", Icon: Users },
+  { href: "/evidence", name: "Evidence & Graph", kind: "Facts & lineage", Icon: FileSearch },
+  { href: "/feed", name: "Intelligence Feed", kind: "Events & quarantine", Icon: Radio },
+  { href: "/forecast", name: "Forecast", kind: "Probability & Brier", Icon: TrendingUp },
+  { href: "/risk", name: "Risk Lab", kind: "Paper portfolio", Icon: Scale },
+  { href: "/shocklab", name: "ShockLab", kind: "Event submission", Icon: Activity },
+  { href: "/vault", name: "Research Vault", kind: "Version history", Icon: Archive },
+  { href: "/bench", name: "SentraBench", kind: "Measured evals", Icon: FlaskConical },
+  { href: "/settings", name: "Settings", kind: "Presentation", Icon: Settings },
+];
+
+const QUICK_VIEWS: {
+  href: string;
+  name: string;
+  kind: string;
+  keywords: string;
+}[] = [
+  {
+    href: "/feed?quarantinedOnly=true",
+    name: "Quarantine view",
+    kind: "Saved feed filter",
+    keywords: "quarantine held rejected review",
+  },
 ];
 
 function sectionIcon(kind: ReportSectionLink["icon"]): LucideIcon {
@@ -101,21 +120,48 @@ export function WorkspaceShell({
   onNavigateSection,
   children,
 }: WorkspaceShellProps) {
+  const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [query, setQuery] = useState("");
   const launcher = useRef<HTMLDialogElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  function applyTheme(stored: string) {
+    const resolved =
+      stored === "system"
+        ? window.matchMedia("(prefers-color-scheme: light)").matches
+          ? "light"
+          : "dark"
+        : stored || "dark";
+    document.documentElement.dataset.theme = resolved;
+  }
+
+  function closeLauncher(restore = true) {
+    if (launcher.current?.open) {
+      launcher.current.close();
+    }
+    if (restore) {
+      previousFocusRef.current?.focus();
+    }
+  }
 
   function showLauncher() {
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     setQuery("");
     if (!launcher.current?.open) launcher.current?.showModal();
     launcher.current?.querySelector("input")?.focus();
   }
 
   useEffect(() => {
-    try {
-      document.documentElement.dataset.theme =
-        localStorage.getItem("sentra-theme") || "dark";
-    } catch {}
+    const syncTheme = () => {
+      try {
+        applyTheme(localStorage.getItem("sentra-theme") || "dark");
+      } catch {}
+    };
+    syncTheme();
     function keydown(event: KeyboardEvent) {
       if (
         (event.ctrlKey || event.metaKey) &&
@@ -127,7 +173,13 @@ export function WorkspaceShell({
       }
     }
     document.addEventListener("keydown", keydown);
-    return () => document.removeEventListener("keydown", keydown);
+    window.addEventListener("storage", syncTheme);
+    window.addEventListener("sentra-prefs", syncTheme);
+    return () => {
+      document.removeEventListener("keydown", keydown);
+      window.removeEventListener("storage", syncTheme);
+      window.removeEventListener("sentra-prefs", syncTheme);
+    };
   }, []);
 
   function toggleTheme() {
@@ -136,6 +188,7 @@ export function WorkspaceShell({
     document.documentElement.dataset.theme = theme;
     try {
       localStorage.setItem("sentra-theme", theme);
+      window.dispatchEvent(new Event("sentra-prefs"));
     } catch {}
   }
 
@@ -149,8 +202,16 @@ export function WorkspaceShell({
   }
 
   const trimmed = query.trim().toLowerCase();
-  const routeMatches = ROUTES.filter((r) =>
-    r.name.toLowerCase().includes(trimmed),
+  const routeMatches = ROUTES.filter(
+    (r) =>
+      r.name.toLowerCase().includes(trimmed) ||
+      r.kind.toLowerCase().includes(trimmed),
+  );
+  const quickMatches = QUICK_VIEWS.filter(
+    (q) =>
+      trimmed.length > 0 &&
+      (q.name.toLowerCase().includes(trimmed) ||
+        q.keywords.toLowerCase().includes(trimmed)),
   );
   const sectionMatches = reportSections.filter((s) =>
     s.name.toLowerCase().includes(trimmed),
@@ -218,7 +279,7 @@ export function WorkspaceShell({
             </>
           )}
         </div>
-        <div className="rail-bottom">
+        <div className="rail-bottom" title={collapsed ? backendLabel : undefined}>
           <Layers2 size={15} />
           <span>{backendLabel}</span>
         </div>
@@ -262,7 +323,15 @@ export function WorkspaceShell({
               <Sun className="sun" size={18} />
               <Moon className="moon" size={18} />
             </button>
-            <span className="demo">
+            <span
+              className={`demo ${
+                modeLabel === "GENUINE FILING"
+                  ? "mode-genuine"
+                  : modeLabel === "PAPER SIMULATION"
+                    ? "mode-paper"
+                    : ""
+              }`}
+            >
               <FlaskConical size={12} />
               {modeLabel}
             </span>
@@ -273,6 +342,10 @@ export function WorkspaceShell({
       <dialog
         className="command"
         onKeyDown={keepTabInDialog}
+        onCancel={(event) => {
+          event.preventDefault();
+          closeLauncher(true);
+        }}
         ref={launcher}
         aria-labelledby="search-heading"
       >
@@ -282,7 +355,7 @@ export function WorkspaceShell({
             type="button"
             aria-label="Close search"
             className="icon-button close"
-            onClick={() => launcher.current?.close()}
+            onClick={() => closeLauncher(true)}
           >
             <X size={18} />
           </button>
@@ -294,22 +367,30 @@ export function WorkspaceShell({
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
+              e.preventDefault();
               if (sectionMatches[0] && onNavigateSection) {
-                launcher.current?.close();
+                closeLauncher(false);
                 onNavigateSection(sectionMatches[0].id);
+              } else if (quickMatches[0]) {
+                closeLauncher(false);
+                router.push(quickMatches[0].href);
               } else if (routeMatches[0]) {
-                launcher.current?.close();
-                window.location.href = routeMatches[0].href;
+                closeLauncher(false);
+                router.push(routeMatches[0].href);
               }
-            }
-            if (e.key === "ArrowDown") {
+            } else if (e.key === "ArrowDown") {
+              e.preventDefault();
               launcher.current
                 ?.querySelector<HTMLElement>(".command-result")
                 ?.focus();
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              const results = launcher.current?.querySelectorAll<HTMLElement>(".command-result");
+              results?.[results.length - 1]?.focus();
             }
           }}
         />
-        {sectionMatches.length + routeMatches.length > 0 ? (
+        {sectionMatches.length + quickMatches.length + routeMatches.length > 0 ? (
           <>
             {sectionMatches.map((sec) => {
               const Icon = sectionIcon(sec.icon);
@@ -318,8 +399,9 @@ export function WorkspaceShell({
                   type="button"
                   className="command-result"
                   key={`sec-${sec.id}`}
+                  aria-label={sec.name}
                   onClick={() => {
-                    launcher.current?.close();
+                    closeLauncher(false);
                     onNavigateSection?.(sec.id);
                   }}
                   onKeyDown={(e) => {
@@ -336,17 +418,51 @@ export function WorkspaceShell({
                   }}
                 >
                   <Icon size={16} />
-                  {sec.name}
+                  <span>
+                    {sec.name}{" "}
+                    <span className="muted" style={{ fontSize: 11 }}>
+                      · Report section
+                    </span>
+                  </span>
                   <CornerDownLeft size={14} />
                 </button>
               );
             })}
-            {routeMatches.map(({ href, name, Icon }) => (
+            {quickMatches.map((q) => (
+              <Link
+                className="command-result"
+                key={`quick-${q.href}`}
+                href={q.href}
+                onClick={() => closeLauncher(false)}
+                onKeyDown={(e) => {
+                  const sibling =
+                    e.key === "ArrowDown"
+                      ? e.currentTarget.nextElementSibling
+                      : e.key === "ArrowUp"
+                        ? e.currentTarget.previousElementSibling
+                        : null;
+                  if (sibling instanceof HTMLElement) {
+                    e.preventDefault();
+                    sibling.focus();
+                  }
+                }}
+              >
+                <ShieldAlert size={16} />
+                <span>
+                  {q.name}{" "}
+                  <span className="muted" style={{ fontSize: 11 }}>
+                    · {q.kind}
+                  </span>
+                </span>
+                <CornerDownLeft size={14} />
+              </Link>
+            ))}
+            {routeMatches.map(({ href, name, kind, Icon }) => (
               <Link
                 className="command-result"
                 key={`route-${href}`}
                 href={href}
-                onClick={() => launcher.current?.close()}
+                onClick={() => closeLauncher(false)}
                 onKeyDown={(e) => {
                   const sibling =
                     e.key === "ArrowDown"
@@ -361,7 +477,12 @@ export function WorkspaceShell({
                 }}
               >
                 <Icon size={16} />
-                {name}
+                <span>
+                  {name}{" "}
+                  <span className="muted" style={{ fontSize: 11 }}>
+                    · {kind}
+                  </span>
+                </span>
                 <CornerDownLeft size={14} />
               </Link>
             ))}

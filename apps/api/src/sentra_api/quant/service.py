@@ -1,6 +1,7 @@
 """Deterministic financial and market-series receipt calculators."""
 
 import math
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 
@@ -49,19 +50,31 @@ def compute_growth_receipt(
 
     for group in by_unit.values():
         ordered = sorted(group, key=lambda f: f.period_end)
-        distinct_by_end = {f.period_end: f for f in ordered}
+        distinct_by_end: dict[date, FinancialFact] = {f.period_end: f for f in ordered}
         periods = [distinct_by_end[k] for k in sorted(distinct_by_end)]
         if len(periods) < 2:
             continue
-        prev, curr = periods[-2], periods[-1]
-        if prev.period_start and curr.period_start:
-            prev_days = (prev.period_end - prev.period_start).days
-            curr_days = (curr.period_end - curr.period_start).days
-            if abs(prev_days - curr_days) > 10:
-                inconsistent_duration_found = True
-                continue
-        if best_pair is None or curr.period_end > best_pair[1].period_end:
-            best_pair = (prev, curr)
+        group_pair: tuple[FinancialFact, FinancialFact] | None = None
+        for idx_curr in range(len(periods) - 1, 0, -1):
+            curr = periods[idx_curr]
+            for idx_prev in range(idx_curr - 1, -1, -1):
+                prev = periods[idx_prev]
+                if (prev.period_start is None) != (curr.period_start is None):
+                    continue
+                if prev.period_start and curr.period_start:
+                    prev_days = (prev.period_end - prev.period_start).days
+                    curr_days = (curr.period_end - curr.period_start).days
+                    if abs(prev_days - curr_days) > 10:
+                        inconsistent_duration_found = True
+                        continue
+                group_pair = (prev, curr)
+                break
+            if group_pair is not None:
+                break
+        if group_pair is None:
+            continue
+        if best_pair is None or group_pair[1].period_end > best_pair[1].period_end:
+            best_pair = group_pair
 
     if best_pair is None:
         reason = (
@@ -150,18 +163,28 @@ def compute_margin_receipt(
             ),
         )
 
+    latest_revs: dict[date, FinancialFact] = {}
+    for rev in revs:
+        latest_revs[rev.period_end] = rev
+    latest_nums: dict[date, FinancialFact] = {}
+    for num in nums:
+        latest_nums[num.period_end] = num
+
     matched_pair: tuple[FinancialFact, FinancialFact] | None = None
-    for rev in sorted(revs, key=lambda f: f.period_end, reverse=True):
-        for num in nums:
-            if (
-                num.period_end == rev.period_end
-                and num.currency == rev.currency
-                and num.unit_scale == rev.unit_scale
-                and (num.period_start is None or rev.period_start is None or num.period_start == rev.period_start)
-            ):
-                matched_pair = (num, rev)
-                break
-        if matched_pair is not None:
+    for period_end in sorted(latest_revs.keys(), reverse=True):
+        rev = latest_revs[period_end]
+        candidate_num = latest_nums.get(period_end)
+        if (
+            candidate_num is not None
+            and candidate_num.currency == rev.currency
+            and candidate_num.unit_scale == rev.unit_scale
+            and (
+                candidate_num.period_start is None
+                or rev.period_start is None
+                or candidate_num.period_start == rev.period_start
+            )
+        ):
+            matched_pair = (candidate_num, rev)
             break
 
     if matched_pair is None:

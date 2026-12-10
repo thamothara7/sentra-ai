@@ -5,7 +5,7 @@ export interface SourceDocument {
   version: string;
   title: string;
   issuer: string;
-  scope: "Consolidated" | "Standalone";
+  scope: "Consolidated" | "Standalone" | "Other";
   publishedAt: string;
   observedAt: string;
   usage: string;
@@ -40,6 +40,14 @@ export type RevenueFinding =
       reason: string;
     };
 
+export interface OpenReportQuestion {
+  claimId: string;
+  question?: string;
+  status: "insufficient_evidence";
+  reason: string;
+  neededEvidence?: string;
+}
+
 export interface ResearchReport {
   id: string;
   runId?: string;
@@ -50,28 +58,31 @@ export interface ResearchReport {
   question?: string;
   executiveSummary?: string;
   disagreementSummary?: string;
+  claimCount?: number;
+  sourceMissing?: boolean;
   document: SourceDocument;
   revenue: RevenueFinding;
-  profitability: {
-    claimId: string;
-    status: "insufficient";
-    reason: string;
-    neededEvidence?: string;
-  };
+  profitability?: OpenReportQuestion | null;
 }
 
 export const number = (value: number) => value.toLocaleString("en-IN");
 
 export function dateLabel(date: string) {
+  if (!date) return "Unknown";
+  const parsed = new Date(date);
+  if (Number.isNaN(parsed.valueOf())) return date;
   return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "short",
     year: "numeric",
     timeZone: "Asia/Kolkata",
-  }).format(new Date(date));
+  }).format(parsed);
 }
 
 export function timestampLabel(timestamp: string) {
+  if (!timestamp) return "Unknown";
+  const parsed = new Date(timestamp);
+  if (Number.isNaN(parsed.valueOf())) return timestamp;
   return (
     new Intl.DateTimeFormat("en-GB", {
       day: "numeric",
@@ -80,7 +91,7 @@ export function timestampLabel(timestamp: string) {
       hour: "2-digit",
       minute: "2-digit",
       timeZone: "Asia/Kolkata",
-    }).format(new Date(timestamp)) + " IST"
+    }).format(parsed) + " IST"
   );
 }
 

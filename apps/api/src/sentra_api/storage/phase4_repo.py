@@ -221,7 +221,7 @@ class Phase4Repository:
         )
 
     def get_passage_with_document(
-        self, passage_id: str
+        self, passage_id: str, *, redact: bool = True
     ) -> tuple[PassageRecord, DocumentVersion] | None:
         with self._repo.connect() as conn:
             p_row = conn.execute(
@@ -237,7 +237,8 @@ class Phase4Repository:
             if d_row is None:
                 return None
             doc = self._repo._row_to_document(d_row)
-            passage = _redact_passage(self._repo._row_to_passage(p_row), doc.permissions)
+            raw_passage = self._repo._row_to_passage(p_row)
+            passage = _redact_passage(raw_passage, doc.permissions) if redact else raw_passage
             return passage, doc
 
     def save_verification_and_graph(

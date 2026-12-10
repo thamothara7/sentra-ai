@@ -86,7 +86,7 @@ def _build_samples(
     closes = [float(p.adjusted_close) for p in ordered]
     samples: list[_Sample] = []
     for t in range(k, n):
-        if closes[t] <= 0 or closes[t - 1] <= 0 or closes[t - k] <= 0:
+        if any(closes[i] <= 0 for i in range(t - k, t + 1)):
             continue
         trailing_returns = [
             (closes[i] - closes[i - 1]) / closes[i - 1]
@@ -190,7 +190,7 @@ class ForecastService:
         )
         all_samples = _build_samples(prices, spec)
         labeled = [s for s in all_samples if s.label is not None and s.outcome_date is not None]
-        is_synth = all(p.is_synthetic for p in prices) if prices else True
+        is_synth = any(p.is_synthetic for p in prices) if prices else True
 
         gap = spec.horizon_steps
         min_needed = (

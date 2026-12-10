@@ -7,10 +7,12 @@ export function Evidence({
   report,
   modal,
   onClose,
+  onRetry,
 }: {
   report: ResearchReport;
   modal: boolean;
   onClose: () => void;
+  onRetry?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -55,8 +57,7 @@ export function Evidence({
             </p>
             <table className="cells">
               <caption className="sr-only">
-                Cited cells in consolidated annual results, in crore Indian
-                rupees
+                Cited cells in {document.scope} results ({revenue.receipt.unit})
               </caption>
               <thead>
                 <tr>
@@ -117,6 +118,20 @@ export function Evidence({
           </h4>
           <p>{revenue.reason}</p>
           <p className="formula-id">{revenue.referenceId}</p>
+          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+            {onRetry && (
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={onRetry}
+              >
+                Retry evidence fetch
+              </button>
+            )}
+            <button type="button" className="secondary-btn" onClick={onClose}>
+              Return to finding
+            </button>
+          </div>
         </section>
       )}
       <section className="detail-section">
@@ -147,7 +162,21 @@ export function Evidence({
           {document.sourceUrl && (
             <div>
               <dt>Source URL</dt>
-              <dd>{document.sourceUrl}</dd>
+              <dd>
+                {/^https?:\/\//i.test(document.sourceUrl) ? (
+                  <a
+                    href={document.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-action"
+                    style={{ marginTop: 0, fontSize: 13 }}
+                  >
+                    {document.sourceUrl}
+                  </a>
+                ) : (
+                  document.sourceUrl
+                )}
+              </dd>
             </div>
           )}
         </dl>

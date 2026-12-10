@@ -16,6 +16,7 @@ from sentra_api.contracts.phase5 import (
     SourceSnapshot,
     VerifiedReportClaim,
 )
+from sentra_api.contracts.temporal import parse_as_of_cutoff
 from sentra_api.council.provider import (
     CouncilModelProvider,
     DeterministicFixtureProvider,
@@ -55,7 +56,7 @@ class CouncilService:
         self._live_provider: CouncilModelProvider = live_provider or OpenAICompatibleProvider(
             provider_id=settings.model_provider,
             base_url=settings.model_base_url,
-            api_key=settings.model_api_key,
+            api_key=settings.resolved_model_api_key(),
             model_id=settings.model_name,
             timeout_seconds=settings.model_timeout_seconds,
             max_tokens=settings.model_max_tokens,
@@ -64,6 +65,7 @@ class CouncilService:
     def prepare_run(
         self, req: CreateResearchRunRequest
     ) -> tuple[ResearchRunDetailResponse, dict[str, Any], bool]:
+        parse_as_of_cutoff(req.as_of)
         payload_for_fingerprint = req.model_copy(update={"async_execution": False})
         fingerprint = hashlib.sha256(
             payload_for_fingerprint.model_dump_json().encode("utf-8")
@@ -127,6 +129,14 @@ class CouncilService:
 
         checkpoint = dict(detail.checkpoint_state)
         checkpoint["stop_after_stage"] = None
+        if not self._p5.claim_paused_run_for_resume(run_id=run_id, checkpoint=checkpoint):
+            latest = self._p5.get_run_detail(run_id)
+            if latest is not None and latest.run.status == "published":
+                return latest, None, latest.checkpoint_state, False
+            raise InvalidRunResumeError(
+                f"Research run {run_id!r} could not be claimed for resume (already running or terminal)"
+            )
+
         req = CreateResearchRunRequest(
             company_id=detail.run.company_id,
             question=detail.run.question,
@@ -137,7 +147,6 @@ class CouncilService:
             call_budget=int(checkpoint.get("call_budget", 6)),
             stop_after_stage=None,
         )
-        self._p5.update_run_state(run_id=run_id, status="running", checkpoint=checkpoint)
         self._p5.append_event(
             run_id=run_id,
             stage="run_resumed",
@@ -165,7 +174,7 @@ class CouncilService:
         if provider_mode == "live_required":
             return self._live_provider
         # auto: use live provider only when configured AND all eligible docs allow model_processing
-        live_ready = bool(self._settings.model_api_key and self._settings.model_base_url)
+        live_ready = bool(self._settings.resolved_model_api_key() and self._settings.model_base_url)
         all_permitted = all(
             d.permissions.model_processing == "allowed" for d in bundle.eligible_documents
         )
@@ -180,101 +189,106 @@ class CouncilService:
         req: CreateResearchRunRequest,
         checkpoint: dict[str, Any],
     ) -> ResearchRunDetailResponse:
-        bundle = self._lens.retrieve_bundle(
-            LensQueryRequest(
-                company_id=req.company_id,
-                question=req.question,
-                as_of=req.as_of,
-                cutoff_mode=req.cutoff_mode,
-                reporting_scope=req.reporting_scope,
-                limit=10,
-            )
-        )
-        has_demo = any(d.is_synthetic for d in bundle.eligible_documents)
-        has_genuine = any(not d.is_synthetic for d in bundle.eligible_documents)
-        if has_demo and has_genuine:
-            snapshot_mode: Literal["DEMO DATA", "GENUINE FILING", "MIXED"] = "MIXED"
-        elif has_genuine:
-            snapshot_mode = "GENUINE FILING"
-        else:
-            snapshot_mode = "DEMO DATA"
-
-        snapshot = SourceSnapshot(
-            bundle_id=bundle.bundle_id,
-            company_id=bundle.company_id,
-            as_of=bundle.as_of,
-            cutoff_mode=bundle.cutoff_mode,
-            reporting_scope=req.reporting_scope,
-            eligible_document_ids=[d.document_version_id for d in bundle.eligible_documents],
-            independent_origin_count=bundle.independent_origin_count,
-            excluded_quarantined_ids=[e.document_version_id for e in bundle.excluded_quarantined],
-            excluded_cutoff_count=bundle.excluded_cutoff_count,
-            excluded_unknown_publication_count=bundle.excluded_unknown_publication_count,
-            data_mode=snapshot_mode,
-        )
-
-        if "lens" not in checkpoint["completed_steps"]:
-            self._p5.update_run_state(run_id=run_id, source_snapshot=snapshot)
-            self._p5.append_event(
-                run_id=run_id,
-                stage="lens_bundle_built",
-                status="completed",
-                detail=(
-                    f"Scoped {len(bundle.eligible_documents)} eligible document(s) across "
-                    f"{bundle.independent_origin_count} origin(s); excluded "
-                    f"{len(bundle.excluded_quarantined)} quarantined and {bundle.excluded_cutoff_count} post-cutoff"
-                ),
-            )
-            checkpoint["completed_steps"].append("lens")
-
-        if not bundle.eligible_documents or (not bundle.facts and not bundle.ranked_passages):
-            reason = (
-                "No eligible pre-cutoff evidence found for the selected company, scope, and as-of date."
-            )
-            self._p5.append_event(
-                run_id=run_id,
-                stage="insufficient_evidence",
-                status="warning",
-                detail=reason,
-            )
-            self._p5.update_run_state(
-                run_id=run_id,
-                status="insufficient_evidence",
-                source_snapshot=snapshot,
-                checkpoint=checkpoint,
-                error_code="insufficient_evidence",
-                error_message=reason,
-            )
-            detail = self._p5.get_run_detail(run_id)
-            assert detail is not None
-            return detail
-
-        growth = compute_revenue_growth(bundle.facts, reporting_scope=req.reporting_scope)
-        if "quant" not in checkpoint["completed_steps"]:
-            self._p5.update_run_state(run_id=run_id, growth=growth)
-            self._p5.append_event(
-                run_id=run_id,
-                stage="quant_computed",
-                status="completed" if growth.status == "computed" else "warning",
-                detail=(
-                    f"Computed revenue growth = {growth.percentage_change}% ({growth.previous_period} -> {growth.current_period})"
-                    if growth.status == "computed"
-                    else (growth.unavailable_reason or "Growth unavailable")
-                ),
-            )
-            checkpoint["completed_steps"].append("quant")
-
-        provider = self._select_provider(provider_mode=req.provider_mode, bundle=bundle)
-        self._p5.update_run_state(run_id=run_id, execution_mode=provider.execution_mode)
-
-        existing_detail = self._p5.get_run_detail(run_id)
-        assert existing_detail is not None
-        arguments_by_role: dict[str, AnalystArgument] = {
-            a.role: a for a in existing_detail.arguments
-        }
-        judge_synthesis = existing_detail.judge_synthesis
-
+        active_role: str | None = None
+        active_provider_id: str = self._fixture_provider.provider_id
+        active_model_id: str = self._fixture_provider.model_id
         try:
+            bundle = self._lens.retrieve_bundle(
+                LensQueryRequest(
+                    company_id=req.company_id,
+                    question=req.question,
+                    as_of=req.as_of,
+                    cutoff_mode=req.cutoff_mode,
+                    reporting_scope=req.reporting_scope,
+                    limit=10,
+                )
+            )
+            has_demo = any(d.is_synthetic for d in bundle.eligible_documents)
+            has_genuine = any(not d.is_synthetic for d in bundle.eligible_documents)
+            if has_demo and has_genuine:
+                snapshot_mode: Literal["DEMO DATA", "GENUINE FILING", "MIXED"] = "MIXED"
+            elif has_genuine:
+                snapshot_mode = "GENUINE FILING"
+            else:
+                snapshot_mode = "DEMO DATA"
+
+            snapshot = SourceSnapshot(
+                bundle_id=bundle.bundle_id,
+                company_id=bundle.company_id,
+                as_of=bundle.as_of,
+                cutoff_mode=bundle.cutoff_mode,
+                reporting_scope=req.reporting_scope,
+                eligible_document_ids=[d.document_version_id for d in bundle.eligible_documents],
+                independent_origin_count=bundle.independent_origin_count,
+                excluded_quarantined_ids=[e.document_version_id for e in bundle.excluded_quarantined],
+                excluded_cutoff_count=bundle.excluded_cutoff_count,
+                excluded_unknown_publication_count=bundle.excluded_unknown_publication_count,
+                data_mode=snapshot_mode,
+            )
+
+            if "lens" not in checkpoint["completed_steps"]:
+                self._p5.update_run_state(run_id=run_id, source_snapshot=snapshot)
+                self._p5.append_event(
+                    run_id=run_id,
+                    stage="lens_bundle_built",
+                    status="completed",
+                    detail=(
+                        f"Scoped {len(bundle.eligible_documents)} eligible document(s) across "
+                        f"{bundle.independent_origin_count} origin(s); excluded "
+                        f"{len(bundle.excluded_quarantined)} quarantined and {bundle.excluded_cutoff_count} post-cutoff"
+                    ),
+                )
+                checkpoint["completed_steps"].append("lens")
+
+            if not bundle.eligible_documents or (not bundle.facts and not bundle.ranked_passages):
+                reason = (
+                    "No eligible pre-cutoff evidence found for the selected company, scope, and as-of date."
+                )
+                self._p5.append_event(
+                    run_id=run_id,
+                    stage="insufficient_evidence",
+                    status="warning",
+                    detail=reason,
+                )
+                self._p5.update_run_state(
+                    run_id=run_id,
+                    status="insufficient_evidence",
+                    source_snapshot=snapshot,
+                    checkpoint=checkpoint,
+                    error_code="insufficient_evidence",
+                    error_message=reason,
+                )
+                detail = self._p5.get_run_detail(run_id)
+                assert detail is not None
+                return detail
+
+            growth = compute_revenue_growth(bundle.facts, reporting_scope=req.reporting_scope)
+            if "quant" not in checkpoint["completed_steps"]:
+                self._p5.update_run_state(run_id=run_id, growth=growth)
+                self._p5.append_event(
+                    run_id=run_id,
+                    stage="quant_computed",
+                    status="completed" if growth.status == "computed" else "warning",
+                    detail=(
+                        f"Computed revenue growth = {growth.percentage_change}% ({growth.previous_period} -> {growth.current_period})"
+                        if growth.status == "computed"
+                        else (growth.unavailable_reason or "Growth unavailable")
+                    ),
+                )
+                checkpoint["completed_steps"].append("quant")
+
+            provider = self._select_provider(provider_mode=req.provider_mode, bundle=bundle)
+            active_provider_id = provider.provider_id
+            active_model_id = provider.model_id
+            self._p5.update_run_state(run_id=run_id, execution_mode=provider.execution_mode)
+
+            existing_detail = self._p5.get_run_detail(run_id)
+            assert existing_detail is not None
+            arguments_by_role: dict[str, AnalystArgument] = {
+                a.role: a for a in existing_detail.arguments if a.status == "submitted"
+            }
+            judge_synthesis = existing_detail.judge_synthesis
+
             analyst_roles: tuple[Literal["bull", "bear", "skeptic"], ...] = (
                 "bull",
                 "bear",
@@ -283,12 +297,14 @@ class CouncilService:
             for role in analyst_roles:
                 if role in checkpoint["completed_steps"] and role in arguments_by_role:
                     continue
+                active_role = role
                 self._check_budget(checkpoint)
                 arg = provider.run_analyst(
                     role=role,
                     bundle=bundle,
                     growth=growth,
                 )
+                active_role = None
                 checkpoint["calls_used"] += 1
                 arguments_by_role[role] = arg
                 self._p5.save_role_output(
@@ -324,6 +340,7 @@ class CouncilService:
             ]
 
             if "judge" not in checkpoint["completed_steps"] or judge_synthesis is None:
+                active_role = "judge"
                 self._check_budget(checkpoint)
                 judge_synthesis = provider.run_judge(
                     bundle=bundle,
@@ -332,6 +349,7 @@ class CouncilService:
                     revision=0,
                     revision_feedback=None,
                 )
+                active_role = None
                 checkpoint["calls_used"] += 1
                 self._p5.save_role_output(
                     run_id=run_id,
@@ -377,6 +395,7 @@ class CouncilService:
 
             if (failures or not accepted_claims) and checkpoint["revisions_used"] < 1:
                 feedback = failures or ["No verified claims were produced; revise using only supported evidence."]
+                active_role = "judge"
                 self._check_budget(checkpoint)
                 checkpoint["revisions_used"] += 1
                 self._p5.append_event(
@@ -392,6 +411,7 @@ class CouncilService:
                     revision=1,
                     revision_feedback=feedback,
                 )
+                active_role = None
                 checkpoint["calls_used"] += 1
                 self._p5.save_role_output(
                     run_id=run_id,
@@ -473,6 +493,25 @@ class CouncilService:
             return published_detail
 
         except UnavailableModelProviderError as exc:
+            if active_role == "bull" or active_role == "bear" or active_role == "skeptic":
+                checkpoint["failed_role"] = active_role
+                failed_arg = AnalystArgument(
+                    role=active_role,
+                    status="failed",
+                    stance_summary=exc.message,
+                    argument=exc.message,
+                    counterargument="",
+                )
+                self._p5.save_role_output(
+                    run_id=run_id,
+                    role=active_role,
+                    revision=0,
+                    provider_id=active_provider_id,
+                    model_id=active_model_id,
+                    output_json=failed_arg.model_dump_json(),
+                )
+            elif active_role is not None:
+                checkpoint["failed_role"] = active_role
             self._p5.append_event(
                 run_id=run_id,
                 stage="model_unavailable",
@@ -485,6 +524,24 @@ class CouncilService:
                 checkpoint=checkpoint,
                 error_code=exc.error_code,
                 error_message=exc.message,
+            )
+            failed_detail = self._p5.get_run_detail(run_id)
+            assert failed_detail is not None
+            return failed_detail
+        except Exception as exc:
+            err_msg = str(exc) or type(exc).__name__
+            self._p5.append_event(
+                run_id=run_id,
+                stage="run_failed",
+                status="failed",
+                detail=f"run_execution_error: {err_msg}",
+            )
+            self._p5.update_run_state(
+                run_id=run_id,
+                status="failed",
+                checkpoint=checkpoint,
+                error_code="run_execution_error",
+                error_message=err_msg,
             )
             failed_detail = self._p5.get_run_detail(run_id)
             assert failed_detail is not None

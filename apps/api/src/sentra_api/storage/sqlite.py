@@ -19,6 +19,7 @@ from sentra_api.contracts.api import (
     FeedEventKind,
     FeedItem,
     ImportEventSummary,
+    ShieldDecisionRef,
     SourceStatusItem,
 )
 from sentra_api.contracts.atlas import (
@@ -96,7 +97,7 @@ CREATE TABLE IF NOT EXISTS document_versions (
     extraction_status TEXT NOT NULL,
     created_at TEXT NOT NULL,
     UNIQUE(company_id, content_sha256),
-    UNIQUE(document_id, version_number)
+    UNIQUE(company_id, document_id, version_number)
 );
 
 CREATE TABLE IF NOT EXISTS passages (
@@ -351,6 +352,19 @@ class FactReviewUnitMismatchError(Exception):
     """Raised when a fact review unit expectation differs from the parsed cell."""
 
 
+QUARANTINED_FEED_DISPOSITIONS = frozenset(
+    {
+        "quarantined",
+        "rejected",
+        "rejected_malformed",
+        "rejected_unauthorized",
+        "rejected_candidate",
+        "failed",
+        "insufficient_evidence",
+    }
+)
+
+
 class SentraRepository:
     """Typed SQLite data access layer owning transactional Atlas persistence."""
 
@@ -368,9 +382,9 @@ class SentraRepository:
             return
         conn = sqlite3.connect(self._db_path, timeout=10.0)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 10000")
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA journal_mode = WAL")
-        conn.execute("PRAGMA busy_timeout = 5000")
         try:
             yield conn
             conn.commit()
@@ -630,7 +644,7 @@ class SentraRepository:
         now_dt = datetime.now(UTC)
         now_iso = _to_utc_iso(now_dt)
 
-        with self._connect() as conn:
+        with self.write_transaction() as conn:
             if idempotency_key:
                 existing_evt = conn.execute(
                     "SELECT * FROM import_events WHERE idempotency_key = ?",
@@ -735,12 +749,23 @@ class SentraRepository:
             )
 
             next_ver_row = conn.execute(
-                "SELECT COALESCE(MAX(version_number), 0) + 1 FROM document_versions WHERE document_id = ?",
-                (manifest.document_id,),
+                """
+                SELECT COALESCE(MAX(version_number), 0) + 1
+                FROM document_versions
+                WHERE company_id = ? AND document_id = ?
+                """,
+                (manifest.issuer.company_id, manifest.document_id),
             ).fetchone()
             version_number = int(next_ver_row[0])
             version_label = f"v{version_number}"
             document_version_id = f"{manifest.document_id}-{version_label}-{content_sha256[:12]}"
+            collision = conn.execute(
+                "SELECT 1 FROM document_versions WHERE document_version_id = ?",
+                (document_version_id,),
+            ).fetchone()
+            if collision is not None:
+                company_slug = "".join(c for c in manifest.issuer.company_id.lower() if c.isalnum())[:8] or "co"
+                document_version_id = f"{document_version_id}-{company_slug}"
 
             published_iso = manifest.published_at.isoformat() if manifest.published_at else None
             published_utc = _to_utc_iso(manifest.published_at) if manifest.published_at else None
@@ -959,23 +984,28 @@ class SentraRepository:
         fact_id: str,
         payload: FactReviewRequest,
     ) -> tuple[FinancialFact, FactReviewRecord] | None:
-        found = self.get_fact_with_document(fact_id)
-        if found is None:
-            return None
-        fact, doc = found
-        if (
-            payload.expected_currency != fact.currency
-            or payload.expected_unit_scale != fact.unit_scale
-        ):
-            raise FactReviewUnitMismatchError(
-                f"Unit mismatch for {fact_id}: parsed {fact.currency} {fact.unit_scale}, "
-                f"review expected {payload.expected_currency} {payload.expected_unit_scale}"
-            )
+        with self.write_transaction() as conn:
+            found = self.get_fact_with_document(fact_id)
+            if found is None:
+                return None
+            fact, doc = found
+            if fact.currency.upper() == "UNKNOWN" or fact.unit_scale.lower() == "unknown":
+                raise FactReviewUnitMismatchError(
+                    f"Fact {fact_id} has unknown currency/unit scale ({fact.currency} {fact.unit_scale}) "
+                    "and cannot pass candidate unit review"
+                )
+            if (
+                payload.expected_currency != fact.currency
+                or payload.expected_unit_scale != fact.unit_scale
+            ):
+                raise FactReviewUnitMismatchError(
+                    f"Unit mismatch for {fact_id}: parsed {fact.currency} {fact.unit_scale}, "
+                    f"review expected {payload.expected_currency} {payload.expected_unit_scale}"
+                )
 
-        checked_flag = 1 if payload.review_outcome == "confirmed_checked" else 0
-        now_dt = datetime.now(UTC)
-        review_id = f"frev-{uuid.uuid4().hex[:12]}"
-        with self._connect() as conn:
+            checked_flag = 1 if payload.review_outcome == "confirmed_checked" else 0
+            now_dt = datetime.now(UTC)
+            review_id = f"frev-{uuid.uuid4().hex[:12]}"
             conn.execute(
                 "UPDATE financial_facts SET is_hand_checked = ? WHERE fact_id = ?",
                 (checked_flag, fact_id),
@@ -1001,7 +1031,7 @@ class SentraRepository:
                     now_dt.isoformat(),
                 ),
             )
-        updated_pair = self.get_fact_with_document(fact_id)
+            updated_pair = self.get_fact_with_document(fact_id)
         assert updated_pair is not None
         updated_fact, _ = updated_pair
         record = FactReviewRecord(
@@ -1051,10 +1081,21 @@ class SentraRepository:
         company_id: str | None = None,
         kind: FeedEventKind | None = None,
         quarantined_only: bool = False,
-        limit: int = 100,
+        from_cutoff: datetime | None = None,
+        to_cutoff: datetime | None = None,
+        limit: int | None = 100,
     ) -> list[FeedItem]:
         items: list[FeedItem] = []
         with self._connect() as conn:
+            docs_meta = {
+                str(r["document_version_id"]): (
+                    str(r["provider"]),
+                    "DEMO DATA" if int(r["is_synthetic"]) else "GENUINE FILING",
+                )
+                for r in conn.execute(
+                    "SELECT document_version_id, provider, is_synthetic FROM document_versions"
+                ).fetchall()
+            }
             if kind in (None, "shield"):
                 rows = conn.execute(
                     "SELECT * FROM shield_decisions"
@@ -1062,6 +1103,15 @@ class SentraRepository:
                     (company_id,) if company_id else (),
                 ).fetchall()
                 for r in rows:
+                    doc_id = r["document_version_id"]
+                    provider, mode = docs_meta.get(doc_id, (None, None))
+                    p_row = conn.execute(
+                        "SELECT text_content FROM passages WHERE document_version_id = ? LIMIT 1",
+                        (doc_id,),
+                    ).fetchone()
+                    excerpt_preview = (
+                        str(p_row["text_content"])[:220] if p_row is not None else None
+                    )
                     items.append(
                         FeedItem(
                             item_id=f"shield:{r['decision_id']}",
@@ -1071,7 +1121,13 @@ class SentraRepository:
                             disposition=r["decision"],
                             reason=r["reason_detail"],
                             sentiment_polarity=r["sentiment_polarity"],
-                            document_version_id=r["document_version_id"],
+                            document_version_id=doc_id,
+                            decision_id=r["decision_id"],
+                            review_outcome=r["review_outcome"],
+                            needed_corroboration=r["needed_corroboration"],
+                            provider=provider,
+                            data_mode=mode,
+                            excerpt_preview=excerpt_preview,
                             occurred_at=datetime.fromisoformat(r["decided_at"]),
                         )
                     )
@@ -1089,6 +1145,8 @@ class SentraRepository:
                 for r in s_rows:
                     ev = json.loads(r["event_json"])
                     shield_dec = ev.get("shield_decision") or {}
+                    doc_id = shield_dec.get("document_version_id")
+                    provider, mode = docs_meta.get(doc_id, (None, None)) if doc_id else (None, None)
                     items.append(
                         FeedItem(
                             item_id=f"shock:{r['event_id']}",
@@ -1099,8 +1157,13 @@ class SentraRepository:
                             disposition=ev["outcome"],
                             reason=ev["reason"],
                             sentiment_polarity=shield_dec.get("sentiment_polarity"),
-                            document_version_id=shield_dec.get("document_version_id"),
+                            document_version_id=doc_id,
                             report_id=r["report_id"],
+                            decision_id=shield_dec.get("decision_id"),
+                            review_outcome=shield_dec.get("review_outcome"),
+                            needed_corroboration=shield_dec.get("needed_corroboration"),
+                            provider=provider,
+                            data_mode="PAPER SIMULATION" if ev["outcome"] == "scenario" else mode,
                             occurred_at=datetime.fromisoformat(ev["created_at"]),
                         )
                     )
@@ -1112,6 +1175,8 @@ class SentraRepository:
                     (company_id,) if company_id else (),
                 ).fetchall()
                 for r in i_rows:
+                    doc_id = r["document_version_id"]
+                    _, mode = docs_meta.get(doc_id, (None, None)) if doc_id else (None, None)
                     items.append(
                         FeedItem(
                             item_id=f"import:{r['event_id']}",
@@ -1120,7 +1185,9 @@ class SentraRepository:
                             title=f"Atlas import · {r['outcome']}",
                             disposition=r["outcome"],
                             reason=r["detail"],
-                            document_version_id=r["document_version_id"],
+                            document_version_id=doc_id,
+                            provider=r["provider"],
+                            data_mode=mode,
                             occurred_at=datetime.fromisoformat(r["created_at"]),
                         )
                     )
@@ -1153,6 +1220,8 @@ class SentraRepository:
                     (company_id,) if company_id else (),
                 ).fetchall()
                 for r in f_rows:
+                    doc_id = r["document_version_id"]
+                    provider, mode = docs_meta.get(doc_id, (None, None))
                     items.append(
                         FeedItem(
                             item_id=f"fact_review:{r['review_id']}",
@@ -1161,28 +1230,23 @@ class SentraRepository:
                             title=f"Fact audit · {r['review_outcome']}",
                             disposition=r["review_outcome"],
                             reason=f"{r['fact_id']} ({r['expected_currency']} {r['expected_unit_scale']}): {r['review_notes']}",
-                            document_version_id=r["document_version_id"],
+                            document_version_id=doc_id,
+                            provider=provider,
+                            data_mode=mode,
                             occurred_at=datetime.fromisoformat(r["reviewed_at"]),
                         )
                     )
 
         if quarantined_only:
-            items = [
-                item
-                for item in items
-                if item.disposition
-                in {
-                    "quarantined",
-                    "rejected",
-                    "rejected_malformed",
-                    "rejected_unauthorized",
-                    "rejected_candidate",
-                    "failed",
-                    "insufficient_evidence",
-                }
-            ]
+            items = [item for item in items if item.disposition in QUARANTINED_FEED_DISPOSITIONS]
+        if from_cutoff is not None:
+            from_utc = from_cutoff.astimezone(UTC)
+            items = [item for item in items if item.occurred_at.astimezone(UTC) >= from_utc]
+        if to_cutoff is not None:
+            to_utc = to_cutoff.astimezone(UTC)
+            items = [item for item in items if item.occurred_at.astimezone(UTC) <= to_utc]
         items.sort(key=lambda item: item.occurred_at, reverse=True)
-        return items[:limit]
+        return items[:limit] if limit is not None else items
 
     def list_companies(self) -> list[CompanySummary]:
         with self._connect() as conn:
@@ -1241,6 +1305,17 @@ class SentraRepository:
                     (company_id,),
                 ).fetchone()[0]
             )
+            shield_rows = conn.execute(
+                """
+                SELECT decision_id, document_version_id, decision, reason_code, reason_detail,
+                       review_outcome, needed_corroboration, decided_at
+                FROM shield_decisions
+                WHERE company_id = ?
+                """,
+                (company_id,),
+            ).fetchall()
+            docs = [self._row_to_document(r) for r in doc_rows]
+            last_snapshot = max((d.observed_at for d in docs), default=None)
             return CompanyDetailResponse(
                 company_id=issuer["company_id"],
                 legal_name=issuer["legal_name"],
@@ -1249,8 +1324,22 @@ class SentraRepository:
                 exchange=issuer["exchange"],
                 cik=issuer["cik"],
                 cin=issuer["cin"],
-                documents=[self._row_to_document(r) for r in doc_rows],
+                documents=docs,
                 facts_count=facts_cnt,
+                shield_decisions=[
+                    ShieldDecisionRef(
+                        decision_id=r["decision_id"],
+                        document_version_id=r["document_version_id"],
+                        decision=r["decision"],
+                        reason_code=r["reason_code"],
+                        reason_detail=r["reason_detail"],
+                        review_outcome=r["review_outcome"],
+                        needed_corroboration=r["needed_corroboration"],
+                        decided_at=datetime.fromisoformat(r["decided_at"]),
+                    )
+                    for r in shield_rows
+                ],
+                last_snapshot_at=last_snapshot,
             )
 
     def query_evidence(
@@ -1263,6 +1352,7 @@ class SentraRepository:
         cutoff: datetime | None = None,
         cutoff_mode: CutoffMode = "replay",
         include_unknown_publication_time: bool = False,
+        query: str | None = None,
     ) -> tuple[list[tuple[FinancialFact, DocumentVersion]], list[PassageRecord], int, int]:
         with self._connect() as conn:
             clauses: list[str] = []
@@ -1326,9 +1416,25 @@ class SentraRepository:
             ).fetchall()
 
             items: list[tuple[FinancialFact, DocumentVersion]] = []
+            q_lower = (query or "").strip().lower()
             for f_row in fact_rows:
                 doc = eligible_docs[f_row["document_version_id"]]
                 fact = _redact_fact(self._row_to_fact(f_row), doc.permissions)
+                if q_lower:
+                    haystack = " ".join(
+                        [
+                            fact.metric_key,
+                            fact.metric_label,
+                            fact.period_label,
+                            fact.display_unit,
+                            fact.locator.row,
+                            fact.locator.column,
+                            fact.locator.excerpt,
+                            doc.title,
+                        ]
+                    ).lower()
+                    if q_lower not in haystack:
+                        continue
                 items.append((fact, doc))
 
             passage_rows = conn.execute(
@@ -1339,13 +1445,15 @@ class SentraRepository:
                 """,
                 list(eligible_docs.keys()),
             ).fetchall()
-            passages = [
-                _redact_passage(
+            passages = []
+            for p_row in passage_rows:
+                p_obj = _redact_passage(
                     self._row_to_passage(p_row),
                     eligible_docs[p_row["document_version_id"]].permissions,
                 )
-                for p_row in passage_rows
-            ]
+                if q_lower and q_lower not in f"{p_obj.section} {p_obj.text_content}".lower():
+                    continue
+                passages.append(p_obj)
             return items, passages, excluded_unknown, excluded_cutoff
 
     def list_source_statuses(self) -> tuple[list[SourceStatusItem], list[ImportEventSummary], dict[str, int]]:

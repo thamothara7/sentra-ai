@@ -7,6 +7,7 @@ interface SettingsClientProps {
   backendConnected: boolean;
   originConfigured: boolean;
   backendError: string | null;
+  modeLabel?: "DEMO DATA" | "GENUINE FILING" | "MIXED";
 }
 
 function subscribeStorage(callback: () => void) {
@@ -30,6 +31,7 @@ export function SettingsClient({
   backendConnected,
   originConfigured,
   backendError,
+  modeLabel = "DEMO DATA",
 }: SettingsClientProps) {
   const initialTheme = useSyncExternalStore(
     subscribeStorage,
@@ -50,11 +52,21 @@ export function SettingsClient({
   const [theme, setTheme] = useState<string | null>(null);
   const [readingMode, setReadingMode] = useState<string | null>(null);
   const [language, setLanguage] = useState<string | null>(null);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState<{ text: string; isError: boolean } | null>(null);
 
   const currentTheme = theme ?? initialTheme;
   const currentMode = readingMode ?? initialMode;
   const currentLang = language ?? initialLang;
+
+  function applyResolvedTheme(selected: string) {
+    const resolved =
+      selected === "system"
+        ? window.matchMedia("(prefers-color-scheme: light)").matches
+          ? "light"
+          : "dark"
+        : selected;
+    document.documentElement.dataset.theme = resolved;
+  }
 
   function savePreferences(e: React.FormEvent) {
     e.preventDefault();
@@ -62,27 +74,30 @@ export function SettingsClient({
       localStorage.setItem("sentra-theme", currentTheme);
       localStorage.setItem("sentra-reading-mode", currentMode);
       localStorage.setItem("sentra-language", currentLang);
-      document.documentElement.dataset.theme = currentTheme;
+      applyResolvedTheme(currentTheme);
       window.dispatchEvent(new Event("sentra-prefs"));
-      setSavedNotice("Preferences saved in local browser storage.");
+      setSavedNotice({ text: "Preferences saved in local browser storage.", isError: false });
     } catch {
-      setSavedNotice("Could not persist preferences to browser storage.");
+      setSavedNotice({ text: "Could not persist preferences to browser storage.", isError: true });
     }
   }
 
   function resetDefaults() {
-    setTheme("dark");
-    setReadingMode("standard");
+    setTheme("system");
+    setReadingMode("plain");
     setLanguage("en");
     try {
-      localStorage.setItem("sentra-theme", "dark");
-      localStorage.setItem("sentra-reading-mode", "standard");
+      localStorage.setItem("sentra-theme", "system");
+      localStorage.setItem("sentra-reading-mode", "plain");
       localStorage.setItem("sentra-language", "en");
-      document.documentElement.dataset.theme = "dark";
+      applyResolvedTheme("system");
       window.dispatchEvent(new Event("sentra-prefs"));
-      setSavedNotice("Restored default settings (dark theme, standard English).");
+      setSavedNotice({
+        text: "Restored default settings (system theme, plain-language English).",
+        isError: false,
+      });
     } catch {
-      setSavedNotice("Could not reset browser storage.");
+      setSavedNotice({ text: "Could not reset browser storage.", isError: true });
     }
   }
 
@@ -90,7 +105,7 @@ export function SettingsClient({
     <WorkspaceShell
       currentRoute="/settings"
       routeLabel="Settings"
-      modeLabel="DEMO DATA"
+      modeLabel={modeLabel}
       backendLabel={backendConnected ? "Live API connected" : "Backend offline"}
       skipLabel="Skip to Settings"
     >
@@ -115,6 +130,7 @@ export function SettingsClient({
                   value={currentTheme}
                   onChange={(e) => setTheme(e.target.value)}
                 >
+                  <option value="system">System preference</option>
                   <option value="dark">Dark (canvas #0B0F14)</option>
                   <option value="light">Light (canvas #F8FAFC)</option>
                 </select>
@@ -137,7 +153,9 @@ export function SettingsClient({
                   onChange={(e) => setLanguage(e.target.value)}
                 >
                   <option value="en">English</option>
-                  <option value="ta">தமிழ் (Tamil glossary &amp; summaries with English fallback)</option>
+                  <option value="ta" lang="ta">
+                    தமிழ் (Tamil glossary &amp; summaries with English fallback)
+                  </option>
                 </select>
               </label>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
@@ -153,8 +171,11 @@ export function SettingsClient({
                 </button>
               </div>
               {savedNotice && (
-                <p className="supported" role="status">
-                  {savedNotice}
+                <p
+                  className={savedNotice.isError ? "alert-box error" : "supported"}
+                  role={savedNotice.isError ? "alert" : "status"}
+                >
+                  {savedNotice.text}
                 </p>
               )}
             </form>

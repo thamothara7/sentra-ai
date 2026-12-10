@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { todayIstDate } from "@/lib/research";
-import { backendOfflineMessage } from "@/lib/sentra-api";
+import { backendOfflineMessage } from "@/lib/sentra-api-server";
 import {
   api,
   type Filing,

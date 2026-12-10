@@ -2,7 +2,7 @@
 
 import json
 import re
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 import httpx
 
@@ -15,7 +15,11 @@ from sentra_api.contracts.phase5 import (
     OpenQuestion,
 )
 
+if TYPE_CHECKING:
+    from sentra_api.storage.sqlite import SentraRepository
+
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 
 class UnavailableModelProviderError(Exception):
@@ -60,7 +64,8 @@ class CouncilModelProvider(Protocol):
 
 
 def _strip_private_reasoning(text: str) -> str:
-    return _THINK_BLOCK_RE.sub("", text).strip()
+    no_think = _THINK_BLOCK_RE.sub("", text).strip()
+    return _CODE_FENCE_RE.sub("", no_think).strip()
 
 
 def _find_company_label(bundle: EvidenceBundle) -> str:
@@ -213,6 +218,23 @@ class DeterministicFixtureProvider:
                     formula_id="pct_growth_v1",
                 )
             )
+        elif not proposed_claims and bundle.ranked_passages:
+            top_passage = bundle.ranked_passages[0].passage
+            snippet = " ".join(top_passage.text_content.split()[:28]).strip()
+            if snippet:
+                proposed_claims.append(
+                    CandidateClaim(
+                        claim_type="narrative_disclosure",
+                        company_id=bundle.company_id,
+                        as_of=bundle.as_of,
+                        cutoff_mode=bundle.cutoff_mode,
+                        statement=f"{issuer_label} {scope.lower()} disclosure: {snippet}",
+                        cited_passage_ids=[top_passage.passage_id],
+                        claimed_entity=issuer_label,
+                        claimed_reporting_scope=scope,
+                        claimed_periods=[doc.period_label] if doc else [],
+                    )
+                )
 
         has_profit_facts = any(
             f.metric_key in {"net_profit", "operating_profit", "gross_profit", "total_expenses"}
@@ -263,6 +285,7 @@ class OpenAICompatibleProvider:
         timeout_seconds: float,
         max_tokens: int,
         transport: httpx.BaseTransport | None = None,
+        repo: "SentraRepository | None" = None,
     ) -> None:
         self._provider_id = provider_id
         self._base_url = (base_url or "").rstrip("/")
@@ -271,6 +294,7 @@ class OpenAICompatibleProvider:
         self._timeout = timeout_seconds
         self._max_tokens = max_tokens
         self._transport = transport
+        self._repo = repo
 
     @property
     def provider_id(self) -> str:
@@ -321,12 +345,24 @@ class OpenAICompatibleProvider:
             with httpx.Client(timeout=self._timeout, transport=self._transport) as client:
                 resp = client.post(f"{self._base_url}/chat/completions", headers=headers, json=body)
         except httpx.TimeoutException as exc:
+            self._record_model_telemetry(
+                status="unavailable",
+                error_code="model_timeout",
+                error_message=f"Model provider timed out after {self._timeout}s",
+                success=False,
+            )
             raise UnavailableModelProviderError(
                 error_code="model_timeout",
                 message=f"Model provider timed out after {self._timeout}s",
                 status_code=504,
             ) from exc
         except httpx.HTTPError as exc:
+            self._record_model_telemetry(
+                status="unavailable",
+                error_code="model_connection_error",
+                error_message=f"Model provider request failed: {type(exc).__name__}",
+                success=False,
+            )
             raise UnavailableModelProviderError(
                 error_code="model_connection_error",
                 message=f"Model provider request failed: {type(exc).__name__}",
@@ -334,6 +370,12 @@ class OpenAICompatibleProvider:
             ) from exc
 
         if resp.status_code >= 400:
+            self._record_model_telemetry(
+                status="unavailable",
+                error_code=f"model_http_{resp.status_code}",
+                error_message=f"Model provider returned HTTP {resp.status_code}",
+                success=False,
+            )
             raise UnavailableModelProviderError(
                 error_code=f"model_http_{resp.status_code}",
                 message=f"Model provider returned HTTP {resp.status_code}",
@@ -347,13 +389,46 @@ class OpenAICompatibleProvider:
             parsed = json.loads(cleaned)
             if not isinstance(parsed, dict):
                 raise ValueError("Model JSON output must be an object")
+            self._record_model_telemetry(
+                status="healthy",
+                error_code=None,
+                error_message=f"Active model: {self._model_id}",
+                success=True,
+            )
             return parsed
         except Exception as exc:
+            self._record_model_telemetry(
+                status="degraded",
+                error_code="model_invalid_output",
+                error_message=f"Model provider returned invalid structured JSON: {exc}",
+                success=False,
+            )
             raise UnavailableModelProviderError(
                 error_code="model_invalid_output",
                 message=f"Model provider returned invalid structured JSON: {exc}",
                 status_code=502,
             ) from exc
+
+    def _record_model_telemetry(
+        self,
+        *,
+        status: Literal["healthy", "degraded", "unavailable"],
+        error_code: str | None,
+        error_message: str | None,
+        success: bool,
+    ) -> None:
+        if self._repo is None:
+            return
+        self._repo.upsert_provider_status(
+            provider_id="model-provider",
+            provider_name="External Council Model Provider",
+            provider_kind="model_provider",
+            status=status,
+            terms_summary="Authorized external model endpoint configured via SENTRA_MODEL_BASE_URL.",
+            error_code=error_code,
+            error_message=error_message,
+            success=success,
+        )
 
     def run_analyst(
         self,
@@ -405,6 +480,8 @@ class OpenAICompatibleProvider:
             "as_of": bundle.as_of,
             "cutoff_mode": bundle.cutoff_mode,
             "growth": growth.model_dump(mode="json"),
+            "facts": [f.model_dump(mode="json") for f in bundle.facts],
+            "passages": [p.model_dump(mode="json") for p in bundle.ranked_passages],
             "arguments": [a.model_dump(mode="json") for a in arguments],
             "revision": revision,
             "revision_feedback": revision_feedback or [],

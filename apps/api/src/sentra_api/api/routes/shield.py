@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException, status
 
 from sentra_api.api.deps import ServicesDep
+from sentra_api.atlas.parsers import MalformedDocumentError
 from sentra_api.contracts.phase4 import (
     ReviewOutcome,
     ShieldDecision,
@@ -47,13 +48,16 @@ def review_decision(
     payload: ShieldReviewRequest,
     services: ServicesDep,
 ) -> ShieldDecision:
-    updated = services.shield.review_decision(
-        decision_id=decision_id,
-        review_outcome=payload.review_outcome,
-        reviewed_by=payload.reviewed_by,
-        review_notes=payload.review_notes,
-        override_decision=payload.override_decision,
-    )
+    try:
+        updated = services.shield.review_decision(
+            decision_id=decision_id,
+            review_outcome=payload.review_outcome,
+            reviewed_by=payload.reviewed_by,
+            review_notes=payload.review_notes,
+            override_decision=payload.override_decision,
+        )
+    except ValueError as exc:
+        raise MalformedDocumentError(str(exc)) from exc
     if updated is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

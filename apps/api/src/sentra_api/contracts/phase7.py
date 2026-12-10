@@ -50,6 +50,7 @@ class VaultSnapshot(BaseModel):
     growth_calculation: GrowthCalculationResult
     source_document_ids: list[str]
     published_at: datetime
+    initiating_event_id: str | None = None
 
     @classmethod
     def original(cls, report: ResearchReportRecord) -> "VaultSnapshot":
@@ -88,3 +89,43 @@ class ShockEvent(BaseModel):
     change_percentage_points: Decimal | None = None
     scenario: PaperRiskRequest | None = None
     simulation: PaperRiskResponse | None = None
+
+
+class VaultReportSummary(BaseModel):
+    report_id: str
+    run_id: str
+    company_id: str
+    question: str
+    data_mode: Literal["DEMO DATA", "GENUINE FILING", "MIXED"]
+    latest_version: int
+    versions_count: int
+    as_of: str | None = None
+    published_at: datetime
+
+
+class VaultCompareClaimChange(BaseModel):
+    claim_key: str
+    status: Literal["changed", "added", "withdrawn", "unchanged"]
+    previous_claim_id: str | None = None
+    current_claim_id: str | None = None
+    previous_statement: str | None = None
+    current_statement: str | None = None
+    previous_value: Decimal | None = None
+    current_value: Decimal | None = None
+    unit: str | None = None
+    change_percentage_points: Decimal | None = None
+
+
+class VaultCompareResponse(BaseModel):
+    report_id: str
+    company_id: str
+    question: str
+    data_mode: Literal["DEMO DATA", "GENUINE FILING", "MIXED"]
+    from_version: int
+    to_version: int
+    available_versions: list[VaultSnapshot]
+    left_snapshot: VaultSnapshot | None = None
+    right_snapshot: VaultSnapshot | None = None
+    initiating_event: ShockEvent | None = None
+    changed_claims: list[VaultCompareClaimChange] = Field(default_factory=list)
+    unavailable_reason: str | None = None

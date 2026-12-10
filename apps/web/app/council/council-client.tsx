@@ -19,6 +19,7 @@ interface CouncilClientProps {
   backendError: string | null;
   companies: CompanySummary[];
   runs: ResearchRunSummary[];
+  initialCompany?: string;
   initialDetail: ResearchRunDetailResponse | null;
   defaultDate: string;
 }
@@ -28,6 +29,7 @@ export function CouncilClient({
   backendError,
   companies,
   runs,
+  initialCompany = "",
   initialDetail,
   defaultDate,
 }: CouncilClientProps) {
@@ -39,7 +41,10 @@ export function CouncilClient({
     initialDetail?.events ?? [],
   );
   const [companyId, setCompanyId] = useState(
-    initialDetail?.run.company_id ?? companies[0]?.company_id ?? "",
+    initialCompany ||
+      initialDetail?.run.company_id ||
+      companies[0]?.company_id ||
+      "",
   );
   const [asOf, setAsOf] = useState(initialDetail?.run.as_of ?? defaultDate);
   const [question, setQuestion] = useState(
@@ -47,7 +52,9 @@ export function CouncilClient({
       "How did revenue change, and did profitability improve?",
   );
   const [scope, setScope] = useState<"Consolidated" | "Standalone">(
-    initialDetail?.run.reporting_scope ?? "Consolidated",
+    initialDetail?.run.reporting_scope === "Standalone"
+      ? "Standalone"
+      : "Consolidated",
   );
   const [cutoffMode, setCutoffMode] = useState<"replay" | "public">(
     initialDetail?.run.cutoff_mode ?? "replay",
@@ -60,7 +67,19 @@ export function CouncilClient({
   >("");
   const [busy, setBusy] = useState(false);
   const [streamStatus, setStreamStatus] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(() => {
+    if (
+      initialDetail &&
+      (initialDetail.run.status === "failed" ||
+        initialDetail.run.status === "insufficient_evidence")
+    ) {
+      return (
+        initialDetail.run.error_message ||
+        `Run ended with ${initialDetail.run.status} (${initialDetail.run.error_code ?? "unknown"}).`
+      );
+    }
+    return null;
+  });
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -181,7 +200,26 @@ export function CouncilClient({
     }
   }
 
-  const dataMode = detail?.report?.data_mode ?? "DEMO DATA";
+  const dataMode =
+    detail?.report?.data_mode ??
+    detail?.source_snapshot?.data_mode ??
+    "DEMO DATA";
+
+  const roleStages = (
+    [
+      ["bull", "analyst_bull_completed"],
+      ["bear", "analyst_bear_completed"],
+      ["skeptic", "analyst_skeptic_completed"],
+      ["judge", "judge_synthesized"],
+    ] as const
+  ).map(([role, stageName]) => {
+    const done = events.some((ev) => ev.stage === stageName);
+    const failed = detail?.checkpoint_state?.failed_role === role;
+    return {
+      role,
+      status: failed ? "failed" : done ? "submitted" : busy ? "running" : "pending",
+    };
+  });
 
   return (
     <WorkspaceShell
@@ -204,7 +242,15 @@ export function CouncilClient({
             <form method="get" action="/council" style={{ display: "flex", gap: 8, alignItems: "end" }}>
               <label style={{ display: "grid", gap: 4, fontSize: 12, color: "var(--muted)" }}>
                 Saved run
-                <select name="run" defaultValue={detail?.run.run_id ?? ""}>
+                <select
+                  name="run"
+                  value={detail?.run.run_id ?? ""}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      router.push(`/council?run=${encodeURIComponent(e.target.value)}`);
+                    }
+                  }}
+                >
                   {runs.map((r) => (
                     <option key={r.run_id} value={r.run_id}>
                       {r.company_id} · {r.as_of || "latest"} · {r.status} · {r.run_id}
@@ -494,29 +540,67 @@ export function CouncilClient({
                   </section>
                 </div>
 
-                <h2 style={{ marginTop: 28 }}>Analyst arguments</h2>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
+                  {roleStages.map((r) => (
+                    <span
+                      key={r.role}
+                      className={`vintage-pill ${
+                        r.status === "failed"
+                          ? "err"
+                          : r.status === "running"
+                            ? "warn"
+                            : ""
+                      }`}
+                    >
+                      {r.role}: {r.status}
+                    </span>
+                  ))}
+                </div>
+
+                <h2 style={{ marginTop: 24 }}>Analyst arguments</h2>
                 {detail.arguments.length ? (
                   <div className="panel-grid">
-                    {detail.arguments.map((arg) => (
+                    {detail.arguments.map((arg, idx) => (
                       <article key={arg.role} className="card">
-                        <p className="kicker">
-                          {arg.role.toUpperCase()} · {arg.status}
-                        </p>
-                        <h3>{arg.stance_summary}</h3>
-                        <p>{arg.argument}</p>
-                        <p className="muted" style={{ marginTop: 8 }}>
-                          <strong>Counterargument:</strong> {arg.counterargument}
-                        </p>
-                        {arg.assumptions.length > 0 && (
-                          <p className="muted" style={{ marginTop: 6 }}>
-                            <strong>Assumptions:</strong>{" "}
-                            {arg.assumptions.join(" ")}
+                        <details open={idx === 0 || arg.status === "failed"}>
+                          <summary
+                            style={{ cursor: "pointer", listStyle: "none" }}
+                          >
+                            <p className="kicker">
+                              {arg.role.toUpperCase()} ·{" "}
+                              <span
+                                className={
+                                  arg.status === "failed" ? "rejected" : "supported"
+                                }
+                              >
+                                {arg.status}
+                              </span>
+                            </p>
+                            <h3>{arg.stance_summary}</h3>
+                          </summary>
+                          <p style={{ marginTop: 8 }}>{arg.argument}</p>
+                          {arg.counterargument && (
+                            <p className="muted" style={{ marginTop: 8 }}>
+                              <strong>Counterargument:</strong> {arg.counterargument}
+                            </p>
+                          )}
+                          {arg.assumptions.length > 0 && (
+                            <p className="muted" style={{ marginTop: 6 }}>
+                              <strong>Assumptions:</strong>{" "}
+                              {arg.assumptions.join(" ")}
+                            </p>
+                          )}
+                          {arg.open_questions.length > 0 && (
+                            <p className="muted" style={{ marginTop: 6 }}>
+                              <strong>Open questions:</strong>{" "}
+                              {arg.open_questions.join(" ")}
+                            </p>
+                          )}
+                          <p className="mono muted" style={{ marginTop: 8, fontSize: 12 }}>
+                            Facts: {arg.evidence_fact_ids.join(", ") || "none"} ·
+                            Passages: {arg.evidence_passage_ids.join(", ") || "none"}
                           </p>
-                        )}
-                        <p className="mono muted" style={{ marginTop: 8, fontSize: 12 }}>
-                          Facts: {arg.evidence_fact_ids.join(", ") || "none"} ·
-                          Passages: {arg.evidence_passage_ids.join(", ") || "none"}
-                        </p>
+                        </details>
                       </article>
                     ))}
                   </div>

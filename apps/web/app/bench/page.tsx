@@ -1,5 +1,5 @@
 import { WorkspaceShell } from "@/components/workspace-shell";
-import { backendOfflineMessage, serverApiFetch } from "@/lib/sentra-api";
+import { backendOfflineMessage, serverApiFetch } from "@/lib/sentra-api-server";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +51,7 @@ export default async function BenchPage() {
     <WorkspaceShell
       currentRoute="/bench"
       routeLabel="SentraBench"
-      modeLabel="DEMO DATA"
+      modeLabel={report?.data_mode ?? "DEMO DATA"}
       backendLabel={report ? "Measured API report" : "Backend offline"}
       skipLabel="Skip to SentraBench"
     >
@@ -91,7 +91,8 @@ export default async function BenchPage() {
               <p className="muted">Scroll the table horizontally to see all columns.</p>
               <div className="data-table-wrap" tabIndex={0} role="region" aria-label="Benchmark capability table">
                 <table className="data-table">
-                  <thead><tr><th>Capability</th><th>Passed</th><th>Total</th></tr></thead>
+                  <caption className="sr-only">SentraBench case pass counts grouped by capability</caption>
+                  <thead><tr><th scope="col">Capability</th><th scope="col">Passed</th><th scope="col">Total</th></tr></thead>
                   <tbody>
                     {Object.entries(report.by_capability).map(([name, count]) => (
                       <tr key={name}><th scope="row">{name.replaceAll("_", " ")}</th><td>{count.passed}</td><td>{count.total}</td></tr>
@@ -105,11 +106,12 @@ export default async function BenchPage() {
               <p className="muted">Scroll the table horizontally to compare expected and observed outcomes.</p>
               <div className="data-table-wrap" tabIndex={0} role="region" aria-label="Benchmark case results table">
                 <table className="data-table">
-                  <thead><tr><th>Case</th><th>Expected</th><th>Observed</th><th>Result</th><th>Latency (ms)</th><th>Locator</th></tr></thead>
+                  <caption className="sr-only">SentraBench individual benchmark cases, expected and observed outcomes</caption>
+                  <thead><tr><th scope="col">Case</th><th scope="col">Capability</th><th scope="col">Expected</th><th scope="col">Observed</th><th scope="col">Result</th><th scope="col">Latency (ms)</th><th scope="col">Locator</th></tr></thead>
                   <tbody>
                     {report.cases.map((item) => (
                       <tr key={item.case_id}>
-                        <th scope="row">{item.case_id}</th><td>{item.expected}</td><td>{item.actual}</td>
+                        <th scope="row">{item.case_id}</th><td>{item.capability.replaceAll("_", " ")}</td><td>{item.expected}</td><td>{item.actual}</td>
                         <td>{item.passed ? "Passed" : "Failed"}</td><td>{item.latency_ms}</td>
                         <td>{item.expected_locator ?? "—"}{item.observed_locator && item.expected_locator !== item.observed_locator ? ` · Observed ${item.observed_locator}` : ""}</td>
                       </tr>

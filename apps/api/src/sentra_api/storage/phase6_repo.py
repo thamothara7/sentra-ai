@@ -1,5 +1,6 @@
 """SQLite persistence for dated price observations."""
 
+import hashlib
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 
@@ -22,6 +23,7 @@ class Phase6Repository:
 
         now = datetime.now(UTC)
         inserted = 0
+        provider_hash = hashlib.sha256(req.provider.encode("utf-8")).hexdigest()[:8]
         with self._repo.connect() as conn:
             for item in req.observations:
                 adj = item.adjusted_close if item.adjusted_close is not None else item.close_price
@@ -29,7 +31,7 @@ class Phase6Repository:
                     item.trade_date, time(16, 0, 0), tzinfo=_IST
                 )
                 obs_dt = req.observed_at or now
-                obs_id = f"px-{req.company_id}-{item.trade_date.isoformat()}"
+                obs_id = f"px-{req.company_id}-{provider_hash}-{item.trade_date.isoformat()}"
                 cur = conn.execute(
                     """
                     INSERT INTO price_observations (

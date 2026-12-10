@@ -59,11 +59,12 @@ def build_services(
     live_model = OpenAICompatibleProvider(
         provider_id=cfg.model_provider,
         base_url=cfg.model_base_url,
-        api_key=cfg.model_api_key,
+        api_key=cfg.resolved_model_api_key(),
         model_id=cfg.model_name,
         timeout_seconds=cfg.model_timeout_seconds,
         max_tokens=cfg.model_max_tokens,
         transport=transport,
+        repo=repo,
     )
     council = CouncilService(
         settings=cfg,

@@ -109,9 +109,15 @@ export function ForecastClient({
     setErrorMsg(null);
     setStatusMsg("Running Quant receipt suite and walk-forward forecast…");
     try {
+      const priceQuery = new URLSearchParams({
+        company_id: targetCompany,
+        cutoff_mode: cutoffMode,
+      });
+      if (asOf) priceQuery.set("as_of", asOf);
+
       const [pricesRes, quantRes, forecastRes] = await Promise.all([
         clientApiFetch<PriceObservationRecord[]>(
-          `/api/prices?company_id=${encodeURIComponent(targetCompany)}&as_of=${encodeURIComponent(asOf)}&cutoff_mode=${cutoffMode}`,
+          `/api/prices?${priceQuery.toString()}`,
         ),
         clientApiFetch<QuantReceiptSuiteResponse>("/api/quant/receipts", {
           company_id: targetCompany,
@@ -200,6 +206,12 @@ export function ForecastClient({
           </div>
         ) : (
           <>
+            {backendError && (
+              <div className="alert-box error" role="alert">
+                <strong className="rejected">Initial data warning: </strong>
+                {backendError}
+              </div>
+            )}
             <form
               className="control-bar"
               onSubmit={(e) => {
@@ -324,7 +336,7 @@ export function ForecastClient({
               <section className="card" aria-label="Forecast outcome">
                 <p className="kicker">
                   Eligible prices: {pricesCount} ·{" "}
-                  {forecast?.is_synthetic_data !== false ? "DEMO DATA" : "GENUINE DATA"}
+                  {forecast?.is_synthetic_data !== false ? "DEMO DATA" : "GENUINE FILING"}
                 </p>
                 <h2>
                   Forecast status:{" "}
@@ -418,6 +430,19 @@ export function ForecastClient({
                           : quant.max_drawdown.unavailable_reason}
                       </dd>
                     </div>
+                    {quant.margins.map((m) => (
+                      <div key={m.margin_type}>
+                        <dt>
+                          {m.margin_type.replaceAll("_", " ")}
+                          {m.period_label ? ` (${m.period_label})` : ""}
+                        </dt>
+                        <dd>
+                          {m.status === "computed"
+                            ? `${m.margin_pct}% (${m.numerator_value} / ${m.denominator_value})`
+                            : m.unavailable_reason}
+                        </dd>
+                      </div>
+                    ))}
                   </dl>
                 ) : (
                   <p className="muted">Quant receipts unavailable.</p>
@@ -435,14 +460,15 @@ export function ForecastClient({
                   aria-label="Model Brier comparison table"
                 >
                   <table className="data-table">
+                    <caption>Baseline vs Platt-calibrated logistic model comparison</caption>
                     <thead>
                       <tr>
-                        <th>Model</th>
-                        <th className="num">Eval samples</th>
-                        <th className="num">Covered</th>
-                        <th className="num">Abstentions</th>
-                        <th className="num">Coverage</th>
-                        <th className="num">Brier score</th>
+                        <th scope="col">Model</th>
+                        <th scope="col" className="num">Eval samples</th>
+                        <th scope="col" className="num">Covered</th>
+                        <th scope="col" className="num">Abstentions</th>
+                        <th scope="col" className="num">Coverage</th>
+                        <th scope="col" className="num">Brier score</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -464,37 +490,105 @@ export function ForecastClient({
                   </table>
                 </div>
 
-                {forecast.logistic_model.calibration_bins.length > 0 && (
-                  <div
-                    className="data-table-wrap"
-                    style={{ marginTop: 18 }}
-                    tabIndex={0}
-                    role="region"
-                    aria-label="Calibration bins table"
-                  >
-                    <table className="data-table">
-                      <caption>Platt-calibrated logistic reliability bins</caption>
-                      <thead>
-                        <tr>
-                          <th>Predicted bin</th>
-                          <th className="num">Count</th>
-                          <th className="num">Avg predicted prob</th>
-                          <th className="num">Empirical frequency</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {forecast.logistic_model.calibration_bins.map((b) => (
-                          <tr key={b.bin_label}>
-                            <td className="mono">{b.bin_label}</td>
-                            <td className="num">{b.count}</td>
-                            <td className="num">{b.avg_predicted_prob.toFixed(4)}</td>
-                            <td className="num">{b.empirical_frequency.toFixed(4)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                {forecast.logistic_model.calibration_bins.length > 0 && (() => {
+                  const sortedBins = [...forecast.logistic_model.calibration_bins].sort(
+                    (a, b) => a.avg_predicted_prob - b.avg_predicted_prob,
+                  );
+                  const points = sortedBins
+                    .map((b) => {
+                      const x = 34 + Math.max(0, Math.min(1, b.avg_predicted_prob)) * 266;
+                      const y = 122 - Math.max(0, Math.min(1, b.empirical_frequency)) * 108;
+                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                    })
+                    .join(" ");
+                  return (
+                    <>
+                      <div style={{ marginTop: 18 }}>
+                        <svg
+                          viewBox="0 0 320 150"
+                          width="100%"
+                          height="150"
+                          role="img"
+                          aria-label="Calibration reliability curve comparing predicted probabilities with empirical frequencies"
+                          style={{ maxWidth: 440, display: "block", overflow: "visible" }}
+                        >
+                          <title>Calibration reliability curve vs ideal y = x diagonal</title>
+                          <line x1="34" y1="14" x2="34" y2="122" stroke="var(--border)" strokeWidth="1" />
+                          <line x1="34" y1="122" x2="300" y2="122" stroke="var(--border)" strokeWidth="1" />
+                          <line
+                            x1="34"
+                            y1="122"
+                            x2="300"
+                            y2="14"
+                            stroke="var(--muted)"
+                            strokeWidth="1"
+                            strokeDasharray="4 4"
+                          />
+                          <text x="12" y="18" fill="var(--muted)" fontSize="10">1.0</text>
+                          <text x="12" y="124" fill="var(--muted)" fontSize="10">0.0</text>
+                          <text x="34" y="140" fill="var(--muted)" fontSize="10">0.0 predicted</text>
+                          <text x="272" y="140" fill="var(--muted)" fontSize="10">1.0</text>
+                          {sortedBins.length >= 2 && (
+                            <polyline
+                              fill="none"
+                              stroke="var(--accent)"
+                              strokeWidth="2"
+                              points={points}
+                            />
+                          )}
+                          {sortedBins.map((b) => {
+                            const cx = 34 + Math.max(0, Math.min(1, b.avg_predicted_prob)) * 266;
+                            const cy = 122 - Math.max(0, Math.min(1, b.empirical_frequency)) * 108;
+                            return (
+                              <circle
+                                key={b.bin_label}
+                                cx={cx}
+                                cy={cy}
+                                r="4"
+                                fill="var(--accent)"
+                                stroke="var(--bg)"
+                                strokeWidth="1.5"
+                              >
+                                <title>
+                                  {b.bin_label}: pred {b.avg_predicted_prob.toFixed(3)}, emp {b.empirical_frequency.toFixed(3)} ({b.count})
+                                </title>
+                              </circle>
+                            );
+                          })}
+                        </svg>
+                      </div>
+                      <div
+                        className="data-table-wrap"
+                        style={{ marginTop: 18 }}
+                        tabIndex={0}
+                        role="region"
+                        aria-label="Calibration bins table"
+                      >
+                        <table className="data-table">
+                          <caption>Platt-calibrated logistic reliability bins</caption>
+                          <thead>
+                            <tr>
+                              <th scope="col">Predicted bin</th>
+                              <th scope="col" className="num">Count</th>
+                              <th scope="col" className="num">Avg predicted prob</th>
+                              <th scope="col" className="num">Empirical frequency</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {forecast.logistic_model.calibration_bins.map((b) => (
+                              <tr key={b.bin_label}>
+                                <td className="mono">{b.bin_label}</td>
+                                <td className="num">{b.count}</td>
+                                <td className="num">{b.avg_predicted_prob.toFixed(4)}</td>
+                                <td className="num">{b.empirical_frequency.toFixed(4)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  );
+                })()}
 
                 {forecast.folds.length > 0 && (
                   <div
@@ -508,12 +602,12 @@ export function ForecastClient({
                       <caption>Expanding chronological folds with horizon purge gaps</caption>
                       <thead>
                         <tr>
-                          <th>Fold</th>
-                          <th className="num">Train</th>
-                          <th className="num">Purge gap</th>
-                          <th className="num">Calibration</th>
-                          <th className="num">Eval</th>
-                          <th>Eval window</th>
+                          <th scope="col">Fold</th>
+                          <th scope="col" className="num">Train</th>
+                          <th scope="col" className="num">Purge gap</th>
+                          <th scope="col" className="num">Calibration</th>
+                          <th scope="col" className="num">Eval</th>
+                          <th scope="col">Eval window</th>
                         </tr>
                       </thead>
                       <tbody>

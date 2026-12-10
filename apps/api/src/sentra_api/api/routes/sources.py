@@ -3,35 +3,40 @@
 from fastapi import APIRouter
 
 from sentra_api.api.deps import ServicesDep
+from sentra_api.config import SentraSettings
 from sentra_api.contracts.api import SourceStatusResponse
+from sentra_api.storage.sqlite import SentraRepository
 
 router = APIRouter(prefix="/api/sources", tags=["sources"])
 
 
-@router.get("/status", response_model=SourceStatusResponse)
-def get_sources_status(services: ServicesDep) -> SourceStatusResponse:
-    providers, events, counts = services.repo.list_source_statuses()
+def resolve_provider_statuses(
+    repo: SentraRepository,
+    settings: SentraSettings,
+) -> SourceStatusResponse:
+    """Resolve stored provider health alongside configured runtime credentials."""
+    providers, events, counts = repo.list_source_statuses()
     adjusted = []
     for p in providers:
         if (
             p.provider_id == "model-provider"
             and p.status == "unconfigured"
-            and services.settings.model_api_key
-            and services.settings.model_base_url
+            and settings.resolved_model_api_key()
+            and settings.model_base_url
         ):
             adjusted.append(
                 p.model_copy(
                     update={
                         "status": "healthy",
                         "last_error_code": None,
-                        "last_error_message": f"Configured model: {services.settings.model_name}",
+                        "last_error_message": f"Configured model: {settings.model_name}",
                     }
                 )
             )
         elif (
             p.provider_id == "sec-edgar"
             and p.status == "unconfigured"
-            and services.settings.sec_user_agent
+            and settings.sec_user_agent
         ):
             adjusted.append(
                 p.model_copy(
@@ -54,3 +59,8 @@ def get_sources_status(services: ServicesDep) -> SourceStatusResponse:
         providers=adjusted,
         recent_import_events=events,
     )
+
+
+@router.get("/status", response_model=SourceStatusResponse)
+def get_sources_status(services: ServicesDep) -> SourceStatusResponse:
+    return resolve_provider_statuses(services.repo, services.settings)

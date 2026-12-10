@@ -1,7 +1,6 @@
 import { todayIstDate } from "@/lib/research";
+import { backendOfflineMessage, serverApiFetch } from "@/lib/sentra-api-server";
 import {
-  backendOfflineMessage,
-  serverApiFetch,
   type CompanySummary,
   type ResearchRunDetailResponse,
   type ResearchRunSummary,
@@ -13,9 +12,9 @@ export const dynamic = "force-dynamic";
 export default async function CouncilPage({
   searchParams,
 }: {
-  searchParams: Promise<{ run?: string }>;
+  searchParams: Promise<{ run?: string; company?: string }>;
 }) {
-  const { run: selectedRunId } = await searchParams;
+  const { run: selectedRunId, company: selectedCompany } = await searchParams;
   let backendConnected = false;
   let backendError: string | null = null;
   let companies: CompanySummary[] = [];
@@ -30,7 +29,10 @@ export default async function CouncilPage({
     backendConnected = true;
     companies = compRes.companies;
     runs = runsRes.runs;
-    const targetId = selectedRunId || runs[0]?.run_id;
+    const companyMatchingRun = selectedCompany
+      ? runs.find((r) => r.company_id === selectedCompany)?.run_id
+      : undefined;
+    const targetId = selectedRunId || companyMatchingRun || runs[0]?.run_id;
     if (targetId) {
       initialDetail = await serverApiFetch<ResearchRunDetailResponse>(
         `/api/research/runs/${encodeURIComponent(targetId)}`,
@@ -43,11 +45,12 @@ export default async function CouncilPage({
 
   return (
     <CouncilClient
-      key={initialDetail?.run.run_id ?? "empty"}
+      key={`${initialDetail?.run.run_id ?? "empty"}/${selectedCompany ?? ""}`}
       backendConnected={backendConnected}
       backendError={backendError}
       companies={companies}
       runs={runs}
+      initialCompany={selectedCompany ?? ""}
       initialDetail={initialDetail}
       defaultDate={todayIstDate()}
     />

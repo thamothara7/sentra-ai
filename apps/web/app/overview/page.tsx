@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { WorkspaceShell } from "@/components/workspace-shell";
+import { backendOfflineMessage, serverApiFetch } from "@/lib/sentra-api-server";
 import {
-  backendOfflineMessage,
-  serverApiFetch,
   type CompanySummary,
   type FactReviewRecord,
   type ResearchRunSummary,
@@ -46,11 +45,17 @@ export default async function OverviewPage() {
       (d) => d.decision !== "eligible" && d.review_outcome === "pending_review",
     ) ?? [];
 
+  const overviewMode = sources?.genuine_documents_count
+    ? sources.synthetic_documents_count
+      ? "MIXED"
+      : "GENUINE FILING"
+    : "DEMO DATA";
+
   return (
     <WorkspaceShell
       currentRoute="/overview"
       routeLabel="Overview"
-      modeLabel={sources?.genuine_documents_count ? "MIXED" : "DEMO DATA"}
+      modeLabel={overviewMode}
       backendLabel={backendConnected ? "Live API connected" : "Backend offline"}
       skipLabel="Skip to Workspace Overview"
     >
@@ -72,6 +77,9 @@ export default async function OverviewPage() {
           <div className="alert-box error" role="alert">
             <strong className="rejected">Research API unavailable: </strong>
             {backendError}{" "}
+            <Link href="/overview" className="text-action" style={{ display: "inline-flex", marginTop: 0, marginRight: 12 }}>
+              Retry refresh
+            </Link>
             <Link href="/" className="text-action" style={{ display: "inline-flex", marginTop: 0 }}>
               Open Phase 2 demo desk →
             </Link>
@@ -105,7 +113,7 @@ export default async function OverviewPage() {
                         <Link
                           href={
                             run.report_id
-                              ? `/?company=${encodeURIComponent(run.company_id)}&date=${encodeURIComponent(run.as_of || "2026-05-21")}&runId=${encodeURIComponent(run.run_id)}`
+                              ? `/?company=${encodeURIComponent(run.company_id)}${run.as_of ? `&date=${encodeURIComponent(run.as_of)}` : ""}&runId=${encodeURIComponent(run.run_id)}`
                               : `/council?run=${encodeURIComponent(run.run_id)}`
                           }
                           className="secondary-btn"

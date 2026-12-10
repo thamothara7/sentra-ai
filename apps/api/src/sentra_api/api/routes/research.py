@@ -37,13 +37,16 @@ def _assign_run_status_code(detail: ResearchRunDetailResponse, response: Respons
         response.status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     elif st == "failed":
         code = detail.run.error_code or ""
-        if code in {
-            "model_provider_unconfigured",
-            "model_timeout",
-            "model_connection_error",
-            "call_budget_exceeded",
-        } or code.startswith("model_http_"):
+        if code in {"model_provider_unconfigured", "call_budget_exceeded"} or code.startswith(
+            "model_http_5"
+        ):
             response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        elif code == "model_timeout":
+            response.status_code = status.HTTP_504_GATEWAY_TIMEOUT
+        elif code in {"model_connection_error", "model_invalid_output", "model_schema_violation"} or code.startswith(
+            "model_http_4"
+        ):
+            response.status_code = status.HTTP_502_BAD_GATEWAY
         elif code == "model_processing_not_permitted":
             response.status_code = status.HTTP_403_FORBIDDEN
         else:

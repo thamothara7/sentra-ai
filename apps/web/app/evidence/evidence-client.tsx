@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { timestampLabel } from "@/lib/research";
@@ -23,6 +24,9 @@ interface EvidenceClientProps {
   companies: CompanySummary[];
   initialCompany: string;
   initialAsOf: string;
+  initialQuery?: string;
+  initialScope?: string;
+  initialCutoffMode?: "replay" | "public";
   initialEvidence: EvidenceQueryResponse | null;
   shieldMetrics: ShieldMetricsResponse | null;
   verifierList: VerifierDecisionListResponse | null;
@@ -36,6 +40,9 @@ export function EvidenceClient({
   companies,
   initialCompany,
   initialAsOf,
+  initialQuery = "",
+  initialScope = "",
+  initialCutoffMode = "replay",
   initialEvidence,
   shieldMetrics,
   verifierList,
@@ -43,6 +50,7 @@ export function EvidenceClient({
   initialGraph,
 }: EvidenceClientProps) {
   const router = useRouter();
+  const reviewTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [selectedClaimId, setSelectedClaimId] = useState(
     initialGraph?.claim_id ?? verifierList?.decisions[0]?.claim_id ?? "",
   );
@@ -94,6 +102,7 @@ export function EvidenceClient({
       );
       setReviewFact(null);
       setFactNotes("");
+      reviewTriggerRef.current?.focus();
       router.refresh();
     } catch (err) {
       setFactReviewErr(
@@ -125,6 +134,7 @@ export function EvidenceClient({
       );
       setReviewShield(null);
       setShieldNotes("");
+      reviewTriggerRef.current?.focus();
       router.refresh();
     } catch (err) {
       setShieldErr(
@@ -203,6 +213,11 @@ export function EvidenceClient({
           </div>
         ) : (
           <>
+            {backendError && (
+              <div className="alert-box error" role="alert" style={{ marginBottom: 14 }}>
+                {backendError}
+              </div>
+            )}
             <form method="get" action="/evidence" className="control-bar">
               <div className="field">
                 <label htmlFor="ev-company">Company</label>
@@ -219,6 +234,27 @@ export function EvidenceClient({
                   ))}
                 </select>
               </div>
+              <div className="field grow">
+                <label htmlFor="ev-q">Search text / locator</label>
+                <input
+                  id="ev-q"
+                  name="q"
+                  placeholder="Metric, period, or passage keyword…"
+                  defaultValue={initialQuery}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="ev-scope">Scope</label>
+                <select
+                  id="ev-scope"
+                  name="scope"
+                  defaultValue={initialScope}
+                >
+                  <option value="">All scopes</option>
+                  <option value="Consolidated">Consolidated</option>
+                  <option value="Standalone">Standalone</option>
+                </select>
+              </div>
               <div className="field">
                 <label htmlFor="ev-date">As-of date</label>
                 <input
@@ -227,6 +263,17 @@ export function EvidenceClient({
                   name="asOf"
                   defaultValue={initialAsOf}
                 />
+              </div>
+              <div className="field">
+                <label htmlFor="ev-cutoff">Cutoff mode</label>
+                <select
+                  id="ev-cutoff"
+                  name="cutoffMode"
+                  defaultValue={initialCutoffMode}
+                >
+                  <option value="replay">replay</option>
+                  <option value="public">public</option>
+                </select>
               </div>
               <button type="submit" className="apply">
                 Filter evidence
@@ -238,7 +285,7 @@ export function EvidenceClient({
               {initialEvidence ? (
                 <>
                   <p className="mono muted" style={{ fontSize: 12 }}>
-                    {initialEvidence.items.length} fact(s) · Excluded post-cutoff:{" "}
+                    {initialEvidence.items.length} fact(s) · {initialEvidence.passages.length} passage(s) · Excluded post-cutoff:{" "}
                     {initialEvidence.excluded_cutoff_count} · Excluded unknown pub time:{" "}
                     {initialEvidence.excluded_unknown_publication_count}
                   </p>
@@ -250,16 +297,19 @@ export function EvidenceClient({
                       aria-label="Structured facts table"
                     >
                       <table className="data-table">
+                        <caption className="sr-only">
+                          Filtered financial facts, locators, review status, and source rights
+                        </caption>
                         <thead>
                           <tr>
-                            <th>Metric</th>
-                            <th>Period</th>
-                            <th className="num">Value</th>
-                            <th>Unit</th>
-                            <th>Fact review</th>
-                            <th>Locator</th>
-                            <th>Document</th>
-                            <th>Rights / Observed</th>
+                            <th scope="col">Metric</th>
+                            <th scope="col">Period</th>
+                            <th scope="col" className="num">Value</th>
+                            <th scope="col">Unit</th>
+                            <th scope="col">Fact review</th>
+                            <th scope="col">Locator</th>
+                            <th scope="col">Document</th>
+                            <th scope="col">Rights / Observed</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -288,7 +338,8 @@ export function EvidenceClient({
                                   type="button"
                                   className="secondary-btn"
                                   style={{ marginTop: 6, height: 30, fontSize: 12 }}
-                                  onClick={() => {
+                                  onClick={(e) => {
+                                    reviewTriggerRef.current = e.currentTarget;
                                     setReviewFact(fact);
                                     setFactOutcome(
                                       fact.is_hand_checked
@@ -296,6 +347,11 @@ export function EvidenceClient({
                                         : "confirmed_checked",
                                     );
                                     setFactReviewErr(null);
+                                    requestAnimationFrame(() =>
+                                      window.document
+                                        .getElementById("fr-outcome")
+                                        ?.focus(),
+                                    );
                                   }}
                                 >
                                   Review cell
@@ -304,6 +360,10 @@ export function EvidenceClient({
                               <td className="mono">
                                 p.{fact.locator.page} t.{fact.locator.table} ·{" "}
                                 {fact.locator.row} / {fact.locator.column}
+                                <br />
+                                <span className="muted" style={{ fontSize: 11 }}>
+                                  {fact.locator.excerpt}
+                                </span>
                               </td>
                               <td>
                                 {document.title}
@@ -327,9 +387,44 @@ export function EvidenceClient({
                       </table>
                     </div>
                   ) : (
-                    <p className="muted">
-                      No facts matched the selected company and cutoff.
-                    </p>
+                    <div className="muted">
+                      <p>
+                        No facts matched the selected filters
+                        {initialCompany || initialQuery || initialAsOf || initialScope
+                          ? ` (${[initialCompany, initialScope, initialAsOf, initialQuery].filter(Boolean).join(" · ")})`
+                          : ""}
+                        .
+                      </p>
+                      {(initialCompany || initialQuery || initialAsOf || initialScope) && (
+                        <Link
+                          href="/evidence"
+                          className="text-action"
+                          style={{ display: "inline-flex", marginTop: 6 }}
+                        >
+                          Clear evidence filters
+                        </Link>
+                      )}
+                    </div>
+                  )}
+                  {initialEvidence.passages.length > 0 && (
+                    <details className="cell-details" style={{ marginTop: 14 }}>
+                      <summary>
+                        Source passages ({initialEvidence.passages.length})
+                      </summary>
+                      <ul className="stage-list" style={{ marginTop: 10 }}>
+                        {initialEvidence.passages.slice(0, 8).map((p) => (
+                          <li key={p.passage_id} className="stage-item">
+                            <span className="mono muted">
+                              p.{p.page_number} · {p.section}
+                            </span>
+                            <span>{p.text_content}</span>
+                            <span className="mono muted">
+                              {p.excerpt_restricted ? "Restricted" : "Allowed"}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
                   )}
                   {factReviewMsg && (
                     <p className="supported" role="status" style={{ marginTop: 10 }}>
@@ -428,14 +523,17 @@ export function EvidenceClient({
                     aria-label="Shield decisions table"
                   >
                     <table className="data-table">
+                      <caption className="sr-only">
+                        Shield eligibility, quarantine decisions, and reviewer audits
+                      </caption>
                       <thead>
                         <tr>
-                          <th>Document version</th>
-                          <th>Decision</th>
-                          <th>Reason</th>
-                          <th>Sentiment</th>
-                          <th>Origin group</th>
-                          <th>Review</th>
+                          <th scope="col">Document version</th>
+                          <th scope="col">Decision</th>
+                          <th scope="col">Reason</th>
+                          <th scope="col">Sentiment</th>
+                          <th scope="col">Origin group</th>
+                          <th scope="col">Review</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -472,7 +570,8 @@ export function EvidenceClient({
                                 type="button"
                                 className="secondary-btn"
                                 style={{ marginTop: 6, height: 30, fontSize: 12 }}
-                                onClick={() => {
+                                onClick={(e) => {
+                                  reviewTriggerRef.current = e.currentTarget;
                                   setReviewShield(d);
                                   setShieldOutcome(
                                     d.decision === "quarantined"
@@ -481,6 +580,9 @@ export function EvidenceClient({
                                   );
                                   setShieldOverride("");
                                   setShieldErr(null);
+                                  requestAnimationFrame(() =>
+                                    document.getElementById("sr-outcome")?.focus(),
+                                  );
                                 }}
                               >
                                 Record review
@@ -605,6 +707,12 @@ export function EvidenceClient({
                 <p className="muted">No verified claims in the Evidence Graph yet.</p>
               )}
 
+              {loadingGraph && (
+                <p className="muted" role="status" style={{ marginTop: 8 }}>
+                  Loading relationships for {selectedClaimId}…
+                </p>
+              )}
+
               {graphError && (
                 <div className="alert-box error" role="alert">
                   {graphError}
@@ -616,21 +724,29 @@ export function EvidenceClient({
                   <p className="mono muted" style={{ marginTop: 12, fontSize: 12 }}>
                     Root: {graph.claim_node.node_id} — {graph.claim_node.label} ({graph.nodes.length} nodes, {graph.edges.length} edges)
                   </p>
-                  <div
-                    className="data-table-wrap"
-                    tabIndex={0}
-                    role="region"
-                    aria-label="Evidence graph edges table"
-                  >
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>From node</th>
-                          <th>Edge type</th>
-                          <th>To node</th>
-                          <th>Traverse impact</th>
-                        </tr>
-                      </thead>
+                  {graph.edges.length === 0 ? (
+                    <p className="muted" style={{ marginTop: 8 }}>
+                      Claim {graph.claim_id} currently has no recorded graph relationships.
+                    </p>
+                  ) : (
+                    <div
+                      className="data-table-wrap"
+                      tabIndex={0}
+                      role="region"
+                      aria-label="Evidence graph edges table"
+                    >
+                      <table className="data-table">
+                        <caption className="sr-only">
+                          Typed Evidence Graph dependency edges for claim {graph.claim_id}
+                        </caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">From node</th>
+                            <th scope="col">Edge type</th>
+                            <th scope="col">To node</th>
+                            <th scope="col">Traverse impact</th>
+                          </tr>
+                        </thead>
                       <tbody>
                         {graph.edges.map((edge) => (
                           <tr key={edge.edge_id}>
@@ -643,7 +759,13 @@ export function EvidenceClient({
                               <button
                                 type="button"
                                 className="secondary-btn"
-                                onClick={() => inspectAffected(edge.from_node_id)}
+                                onClick={() =>
+                                  inspectAffected(
+                                    edge.edge_type === "DERIVED_FROM"
+                                      ? edge.to_node_id
+                                      : edge.from_node_id,
+                                  )
+                                }
                               >
                                 Check affected
                               </button>
@@ -653,6 +775,7 @@ export function EvidenceClient({
                       </tbody>
                     </table>
                   </div>
+                  )}
                   {affectedClaims && (
                     <div className="alert-box" role="status">
                       Impact traversal from <code className="mono">{affectedRoot}</code>:{" "}
@@ -680,13 +803,16 @@ export function EvidenceClient({
                   aria-label="Provider status table"
                 >
                   <table className="data-table">
+                    <caption className="sr-only">
+                      Configured upstream source providers and last error telemetry
+                    </caption>
                     <thead>
                       <tr>
-                        <th>Provider</th>
-                        <th>Kind</th>
-                        <th>Status</th>
-                        <th>Error / detail</th>
-                        <th>Terms summary</th>
+                        <th scope="col">Provider</th>
+                        <th scope="col">Kind</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Error / detail</th>
+                        <th scope="col">Terms summary</th>
                       </tr>
                     </thead>
                     <tbody>

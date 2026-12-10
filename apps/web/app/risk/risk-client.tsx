@@ -1,13 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { Play } from "lucide-react";
+import { Play, Plus, Sparkles, Trash2 } from "lucide-react";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import {
   clientApiFetch,
   type CompanySummary,
   type PaperRiskResponse,
 } from "@/lib/sentra-api";
+
+interface DraftHolding {
+  id: number;
+  company_id: string;
+  sector: string;
+  notional_inr: string;
+}
 
 interface RiskClientProps {
   backendConnected: boolean;
@@ -26,13 +33,19 @@ export function RiskClient({
   initialAsOf,
   initialResult,
 }: RiskClientProps) {
-  const [companyId, setCompanyId] = useState(
-    initialCompany || companies[0]?.company_id || "company-a-synthetic",
-  );
+  const defaultCompany =
+    initialCompany || companies[0]?.company_id || "company-a-synthetic";
+  const [holdings, setHoldings] = useState<DraftHolding[]>([
+    {
+      id: 1,
+      company_id: defaultCompany,
+      sector: "IT",
+      notional_inr: "350",
+    },
+  ]);
+  const [nextHoldingId, setNextHoldingId] = useState(2);
   const [asOf, setAsOf] = useState(initialAsOf || "2026-05-21");
   const [totalCapital, setTotalCapital] = useState("1000");
-  const [notional, setNotional] = useState("350");
-  const [sector, setSector] = useState("IT");
   const [maxSinglePct, setMaxSinglePct] = useState("25");
   const [maxSectorPct, setMaxSectorPct] = useState("40");
   const [minCashPct, setMinCashPct] = useState("10");
@@ -47,6 +60,60 @@ export function RiskClient({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  function updateHolding(
+    id: number,
+    patch: Partial<Omit<DraftHolding, "id">>,
+  ) {
+    setHoldings((prev) =>
+      prev.map((h) => (h.id === id ? { ...h, ...patch } : h)),
+    );
+  }
+
+  function addHolding() {
+    const used = new Set(holdings.map((h) => h.company_id));
+    const fallbackCompany =
+      companies.find((c) => !used.has(c.company_id))?.company_id ||
+      companies[0]?.company_id ||
+      defaultCompany;
+    const defaultSector = holdings.length % 2 === 1 ? "Financials" : "IT";
+    setHoldings((prev) => [
+      ...prev,
+      {
+        id: nextHoldingId,
+        company_id: fallbackCompany,
+        sector: defaultSector,
+        notional_inr: "250",
+      },
+    ]);
+    setNextHoldingId((n) => n + 1);
+  }
+
+  function removeHolding(id: number) {
+    setHoldings((prev) => (prev.length > 1 ? prev.filter((h) => h.id !== id) : prev));
+  }
+
+  function loadExamplePortfolio() {
+    const first = companies[0]?.company_id || defaultCompany;
+    const second = companies[1]?.company_id;
+    const example: DraftHolding[] = [
+      { id: nextHoldingId, company_id: first, sector: "IT", notional_inr: "350" },
+    ];
+    let bump = 1;
+    if (second) {
+      example.push({
+        id: nextHoldingId + bump,
+        company_id: second,
+        sector: "Financials",
+        notional_inr: "250",
+      });
+      bump += 1;
+    }
+    setHoldings(example);
+    setNextHoldingId((n) => n + bump);
+    setTotalCapital("1000");
+    setMarketShockPct("-10");
+  }
+
   async function runSimulation(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -57,16 +124,14 @@ export function RiskClient({
         as_of: asOf || null,
         cutoff_mode: "replay",
         total_capital_inr: totalCapital,
-        holdings: [
-          {
-            company_id: companyId,
-            label:
-              companies.find((c) => c.company_id === companyId)?.display_name ||
-              companyId,
-            sector,
-            notional_inr: notional,
-          },
-        ],
+        holdings: holdings.map((h) => ({
+          company_id: h.company_id,
+          label:
+            companies.find((c) => c.company_id === h.company_id)?.display_name ||
+            h.company_id,
+          sector: h.sector,
+          notional_inr: h.notional_inr,
+        })),
         limits: {
           max_single_position_pct: maxSinglePct,
           max_sector_exposure_pct: maxSectorPct,
@@ -110,6 +175,16 @@ export function RiskClient({
               Evaluate hypothetical paper holdings against position, sector, cash buffer, and volatility constraints under deterministic stress assumptions. Excludes brokerage, order execution, and advice.
             </p>
           </div>
+          {backendConnected && (
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={loadExamplePortfolio}
+              disabled={busy}
+            >
+              <Sparkles size={14} /> Load example holdings
+            </button>
+          )}
         </header>
 
         {!backendConnected ? (
@@ -119,27 +194,88 @@ export function RiskClient({
           </div>
         ) : (
           <>
-            <form onSubmit={runSimulation} className="control-bar">
-              <div className="field">
-                <label htmlFor="r-company">Holding</label>
-                <select
-                  id="r-company"
-                  value={companyId}
-                  onChange={(e) => setCompanyId(e.target.value)}
-                >
-                  {companies.length ? (
-                    companies.map((c) => (
-                      <option key={c.company_id} value={c.company_id}>
-                        {c.display_name} ({c.company_id})
-                      </option>
-                    ))
-                  ) : (
-                    <option value="company-a-synthetic">
-                      company-a-synthetic
-                    </option>
-                  )}
-                </select>
+            {backendError && (
+              <div className="alert-box error" role="alert">
+                <strong className="rejected">Initial data warning: </strong>
+                {backendError}
               </div>
+            )}
+            <form onSubmit={runSimulation} className="control-bar">
+              {holdings.map((h, idx) => (
+                <div
+                  key={h.id}
+                  className="control-bar"
+                  style={{ width: "100%", padding: 0, border: "none", margin: 0 }}
+                >
+                  <div className="field">
+                    <label htmlFor={`r-company-${h.id}`}>
+                      {holdings.length > 1 ? `Holding ${idx + 1}` : "Holding"}
+                    </label>
+                    <select
+                      id={`r-company-${h.id}`}
+                      value={h.company_id}
+                      onChange={(e) =>
+                        updateHolding(h.id, { company_id: e.target.value })
+                      }
+                    >
+                      {companies.length ? (
+                        companies.map((c) => (
+                          <option key={c.company_id} value={c.company_id}>
+                            {c.display_name} ({c.company_id})
+                          </option>
+                        ))
+                      ) : (
+                        <option value="company-a-synthetic">
+                          company-a-synthetic
+                        </option>
+                      )}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`r-notional-${h.id}`}>Paper notional (₹)</label>
+                    <input
+                      id={`r-notional-${h.id}`}
+                      type="number"
+                      step="0.01"
+                      value={h.notional_inr}
+                      onChange={(e) =>
+                        updateHolding(h.id, { notional_inr: e.target.value })
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`r-sector-${h.id}`}>Sector</label>
+                    <input
+                      id={`r-sector-${h.id}`}
+                      value={h.sector}
+                      onChange={(e) =>
+                        updateHolding(h.id, { sector: e.target.value })
+                      }
+                      required
+                    />
+                  </div>
+                  {holdings.length > 1 && (
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      aria-label={`Remove holding ${idx + 1}`}
+                      onClick={() => removeHolding(h.id)}
+                      disabled={busy}
+                    >
+                      <Trash2 size={14} /> Remove
+                    </button>
+                  )}
+                </div>
+              ))}
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={addHolding}
+                disabled={busy}
+              >
+                <Plus size={14} /> Add holding
+              </button>
               <div className="field">
                 <label htmlFor="r-date">As-of date</label>
                 <input
@@ -157,26 +293,6 @@ export function RiskClient({
                   step="0.01"
                   value={totalCapital}
                   onChange={(e) => setTotalCapital(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="r-notional">Paper notional (₹)</label>
-                <input
-                  id="r-notional"
-                  type="number"
-                  step="0.01"
-                  value={notional}
-                  onChange={(e) => setNotional(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="r-sector">Sector</label>
-                <input
-                  id="r-sector"
-                  value={sector}
-                  onChange={(e) => setSector(e.target.value)}
                   required
                 />
               </div>
@@ -254,6 +370,12 @@ export function RiskClient({
               </button>
             </form>
 
+            {busy && (
+              <div className="alert-box" role="status">
+                Running paper portfolio stress simulation…
+              </div>
+            )}
+
             {errorMsg && (
               <div className="alert-box error" role="alert">
                 {errorMsg}
@@ -288,6 +410,16 @@ export function RiskClient({
                         <dt>Cash buffer</dt>
                         <dd className="mono">{result.cash_buffer_pct}%</dd>
                       </div>
+                      {Object.keys(result.sector_exposures_pct || {}).length > 0 && (
+                        <div>
+                          <dt>Sector exposures</dt>
+                          <dd className="mono">
+                            {Object.entries(result.sector_exposures_pct)
+                              .map(([sec, pct]) => `${sec}: ${pct}%`)
+                              .join(" · ")}
+                          </dd>
+                        </div>
+                      )}
                     </dl>
                   )}
                 </section>
@@ -326,20 +458,21 @@ export function RiskClient({
                   aria-label="Holding stress table"
                 >
                   <table className="data-table">
+                    <caption>Holding-level paper portfolio stress and volatility checks</caption>
                     <thead>
                       <tr>
-                        <th>Holding</th>
-                        <th>Sector</th>
-                        <th className="num">Weight</th>
-                        <th className="num">Shock</th>
-                        <th className="num">Stressed P&amp;L</th>
-                        <th className="num">Stressed value</th>
-                        <th>Volatility check</th>
+                        <th scope="col">Holding</th>
+                        <th scope="col">Sector</th>
+                        <th scope="col" className="num">Weight</th>
+                        <th scope="col" className="num">Shock</th>
+                        <th scope="col" className="num">Stressed P&amp;L</th>
+                        <th scope="col" className="num">Stressed value</th>
+                        <th scope="col">Volatility check</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {result.holding_results.map((h) => (
-                        <tr key={h.company_id}>
+                      {result.holding_results.map((h, idx) => (
+                        <tr key={`${h.company_id}-${idx}`}>
                           <td>
                             <strong>{h.label}</strong>
                           </td>

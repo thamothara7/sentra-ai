@@ -1,6 +1,5 @@
+import { backendOfflineMessage, serverApiFetch } from "@/lib/sentra-api-server";
 import {
-  backendOfflineMessage,
-  serverApiFetch,
   type CompanySummary,
   type PaperRiskResponse,
 } from "@/lib/sentra-api";
@@ -14,6 +13,7 @@ export default async function RiskPage() {
   let companies: CompanySummary[] = [];
   let initialResult: PaperRiskResponse | null = null;
 
+  let simError: string | null = null;
   try {
     const compRes = await serverApiFetch<{ companies: CompanySummary[] }>(
       "/api/companies",
@@ -54,7 +54,11 @@ export default async function RiskPage() {
           },
         }),
       },
-    ).catch(() => null);
+    ).catch((err) => {
+      simError =
+        err instanceof Error ? err.message : "Initial simulation failed.";
+      return null;
+    });
   } catch (err) {
     backendConnected = false;
     backendError = backendOfflineMessage(err);
@@ -62,8 +66,9 @@ export default async function RiskPage() {
 
   return (
     <RiskClient
+      key={companies[0]?.company_id ?? "empty"}
       backendConnected={backendConnected}
-      backendError={backendError}
+      backendError={backendError || simError}
       companies={companies}
       initialCompany={companies[0]?.company_id ?? "company-a-synthetic"}
       initialAsOf="2026-05-21"

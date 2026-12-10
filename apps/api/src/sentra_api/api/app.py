@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from sentra_api.api.auth import ApiTokenMiddleware
 from sentra_api.api.deps import build_services
 from sentra_api.api.routes import (
     analytics,
@@ -48,7 +49,12 @@ def create_app(
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if cfg.auto_seed_demo:
             _, docs_count, _ = services.repo.health_check()
-            if docs_count == 0:
+            existing_prices = (
+                services.phase6_repo.list_prices(company_id="company-a-synthetic")
+                if cfg.auto_seed_prices
+                else []
+            )
+            if docs_count == 0 or (cfg.auto_seed_prices and not existing_prices):
                 seed_demo_workspace(services, include_prices=cfg.auto_seed_prices)
         yield
 
@@ -59,6 +65,12 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.services = services
+
+    if cfg.api_access_token is not None:
+        app.add_middleware(
+            ApiTokenMiddleware,
+            expected_token=cfg.api_access_token.get_secret_value(),
+        )
 
     origins = [origin.strip() for origin in cfg.cors_origins.split(",") if origin.strip()]
     if origins:
@@ -136,7 +148,8 @@ def create_app(
 
     @app.exception_handler(VaultNotFound)
     async def vault_missing(_request: Request, exc: VaultNotFound) -> JSONResponse:
-        return JSONResponse(status_code=404, content={"detail": str(exc)})
+        body = ErrorDetailResponse(error_code="vault_not_found", message=str(exc))
+        return JSONResponse(status_code=404, content=body.model_dump(mode="json"))
 
     app.include_router(vault.router)
     app.include_router(health.router)
