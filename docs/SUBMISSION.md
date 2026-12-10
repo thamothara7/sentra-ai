@@ -8,7 +8,7 @@ The official Devfolio event page describes a 24-hour online hackathon, and its s
 
 | Requirement | Current evidence | Status |
 | --- | --- | --- |
-| Filings, prices, news and sentiment | Atlas imports structured HTML/PDF and authorized local manifests. SEC EDGAR Infosys 6-K fetch is implemented but needs a contact-bearing User-Agent. Synthetic prices power the forecast and risk demo. Shield records sentiment separately from eligibility. A licensed Indian market price and news feed is unconfigured. | Partial |
+| Filings, prices, news and sentiment | Atlas imports structured HTML/PDF and authorized local manifests. A genuine RBI macro publication passed a local Atlas → Shield → Lens probe, but it is separate from the corporate-filing benchmark. SEC EDGAR Infosys 6-K fetch is implemented but needs a contact-bearing User-Agent. Synthetic prices power the forecast and risk demo. Shield records sentiment separately from eligibility. A licensed Indian market price and news feed is unconfigured. | Partial |
 | Three competing viewpoints and judge | Bull, Bear and Skeptic produce saved evidence-linked arguments. Judge synthesizes them and Verifier checks claims. The demonstration uses the deterministic fixture provider. | Working in demo mode |
 | Probability-based forecast | Chronological baseline and calibrated logistic evaluation, Brier scores, bins, event horizon and abstention are exposed in Forecast. The demo uses synthetic prices. | Working in demo mode |
 | Exact source citations | Research Desk opens the two cited revenue cells, page and table locator, period, scope and Quant receipt. | Working for supported synthetic claim |
@@ -34,6 +34,8 @@ PYTHONPATH=apps/api/src apps/api/.venv/bin/python -m sentra_api.evaluation.sentr
 ```
 
 The runner exits nonzero when any case differs from its expected decision. It currently measures a small controlled corpus. A genuine, reviewed Indian-filing evaluation set is needed before making an accuracy or false-positive claim for real disclosures. Further prompt-injection patterns and external benchmark samples have not been scored.
+
+A separate [local RBI probe](../apps/api/src/sentra_api/evaluation/rbi_probe.py) fetched one genuine RBI monetary-policy publication and found a policy-rate passage after Shield accepted the source; an earlier replay cutoff excluded it. The probe did not enter SentraBench's denominator, extract structured numeric facts, test Council, or validate corporate filing performance. Its raw source bytes were held only in temporary local storage.
 
 ## Reproducible demonstration
 

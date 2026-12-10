@@ -349,6 +349,13 @@ def _parse_html(raw_bytes: bytes, manifest: SourceManifest) -> tuple[list[Financ
                 para_idx += 1
 
         for table_tag in container.find_all("table"):
+            # RBI publication pages use tables for navigation and page layout. Without
+            # an explicit financial-table marker, treating their cells as facts can
+            # either reject a genuine publication or invent period/value pairs.
+            # Keep the narrative passages, and require a separately validated
+            # table extraction path for macro publications.
+            if manifest.source_trust_tier == "official_macro" and table_tag.get("data-table") is None:
+                continue
             global_table_idx += 1
             table_num_attr = table_tag.get("data-table")
             if table_num_attr is not None:

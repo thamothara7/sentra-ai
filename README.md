@@ -103,9 +103,20 @@ PYTHONPATH=apps/api/src apps/api/.venv/bin/python -m sentra_api.evaluation.sentr
 
 The runner exits with a failure status when a case's decision or exact cited locator differs from its expected result. It uses a temporary database and the project-authored synthetic filing. [Submission review and demo script](docs/SUBMISSION.md)
 
+## Probe one genuine RBI publication
+
+With network access, run the local-only RBI MPC publication probe from the repository root:
+
+```sh
+PYTHONPATH=apps/api/src apps/api/.venv/bin/python -m sentra_api.evaluation.rbi_probe
+```
+
+It fetches the [5 August 2026 RBI release](https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=63287) through Atlas, checks Shield acceptance, retrieves the policy-rate passage through Lens, and verifies that replay before Sentra observed the source excludes it. Source bytes stay in a temporary local database and are deleted on exit. This is one genuine macro-source smoke test, separate from the synthetic SentraBench score; it does not establish real-corpus accuracy for corporate filings. [Source permissions and assumptions](docs/DATA_SOURCES.md)
+
 ### Sources, providers, and limitations
 
 - **Synthetic test twin**: Project-authored HTML filing (`apps/api/fixtures/synthetic_twin/`) labelled `DEMO DATA` and `is_synthetic=true`.
 - **SEC EDGAR (`sec-edgar`)**: Configured in `sentra_api.atlas.sec_edgar` for Infosys Limited (`CIK 0001067491`, Form 6-K) under SEC Fair Access Policy (`User-Agent: OrgName contact@domain`, max 10 req/s, local caching). Live automated fetch requires setting `SENTRA_SEC_USER_AGENT` with a valid non-`noreply` contact email; raw third-party filing bytes are retained locally in gitignored `apps/api/data/` with `public_export="denied"`.
+- **RBI publications (`rbi-publications`)**: A genuine monetary-policy HTML publication was exercised locally through Atlas, Shield and Lens. The [RBI copyright policy](https://rbi.org.in/scripts/Disclaimer.aspx) allows attributed, accurate reproduction of RBI-produced content with exclusions. The probe sets model processing to `unknown` and public export to `denied`; it does not send RBI content to a model provider or commit the raw document.
 - **External model provider (`model-provider`)**: Supports `fixture_only` (`DeterministicFixtureProvider`, zero API keys required) and optional OpenAI-compatible live endpoints via `SENTRA_MODEL_BASE_URL`, `SENTRA_MODEL_API_KEY`, and `SENTRA_MODEL_NAME`. Live model calls are blocked unless every eligible source document has `permissions.model_processing == "allowed"`, and unconfigured live requests fail explicitly (`503`) without publishing a report.
 - **Coding assistance & scope**: Codex and Antigravity assisted with research, design, implementation, and tests. The product scope is educational research and paper simulation only, excluding brokerage, order execution, and personalized recommendations.

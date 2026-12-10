@@ -149,6 +149,22 @@ The recorded local sample passed 17/17 cases with 1/1 expected abstention. The s
 | `uv build apps/api --out-dir /tmp/sentra-phase10-dist` | Source distribution and wheel built. The wheel contains the runner and measured JSON artifact. |
 | Chromium screenshot and axe pass on `/bench` | 17 rows shown, zero axe violations and no page overflow at 1440, 390 or 320 CSS pixels. |
 
+## Post Phase 10 — Genuine RBI source probe — December 10, 2026
+
+Exercised a genuine [RBI Monetary Policy Committee publication](https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=63287) through the normal remote Atlas import, Shield decision and Lens retrieval routes. The first attempt failed with HTTP 422 because the RBI page uses one-column layout tables, which Atlas treated as malformed financial statements. Atlas now skips unmarked tables for `official_macro` HTML and indexes the narrative paragraphs. Explicitly marked `data-table` tables continue through strict numeric validation. Added a mocked remote-import regression that checks the accepted narrative, the absence of fabricated facts, the pre-observation replay exclusion and rejection of a malformed marked table.
+
+The final local probe passed: Shield marked the document `eligible`, Lens returned a passage containing the policy repo rate, and replay before observation returned zero eligible sources. The observed version had SHA-256 `84eb48882cf0de585f701fb35d8017a1bf8d70f559b9faf5c99d2cd7ead93402`, 22 passages and 0 parsed financial-table facts; the probe completed in 2690.219 ms. RBI source bytes lived only in a temporary database and were deleted on exit. The RBI page provides a publication day without a precise time, so the manifest uses a conservative end-of-day IST timestamp. Earlier fetches had different raw HTML hashes, so page-byte hashes should be interpreted per observed version. This is one source smoke test, not a real-corpus accuracy estimate or proof of model-processing rights.
+
+| Verification | Observed result |
+| --- | --- |
+| `PYTHONPATH=apps/api/src apps/api/.venv/bin/python -m sentra_api.evaluation.rbi_probe` | Passed after parser fix; Shield eligible, one matching passage ID, pre-observation replay sources 0. |
+| `apps/api/.venv/bin/ruff check --config apps/api/pyproject.toml apps/api/src apps/api/tests` | Passed. |
+| `apps/api/.venv/bin/mypy --config-file apps/api/pyproject.toml apps/api/src apps/api/tests` | Passed; 74 source files. |
+| `apps/api/.venv/bin/pytest -c apps/api/pyproject.toml apps/api/tests -q` | 37 passed; one existing Starlette/httpx deprecation warning. |
+| `uv build apps/api --out-dir /tmp/sentra-rbi-probe-dist` | Source distribution and wheel built; the wheel contains `sentra_api/evaluation/rbi_probe.py`. |
+
+The RBI probe does not yet support extraction of the publication's structured tables or numerical claim verification. Company filing, permitted market/news feeds, live model evaluation and public deployment remain outstanding.
+
 ## Remaining validation
 
 - Obtain the official revised PromptWaves handbook to check submission fields and judging criteria.
