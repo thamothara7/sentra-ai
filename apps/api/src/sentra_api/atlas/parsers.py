@@ -293,6 +293,48 @@ def _extract_table_facts(
     return extracted
 
 
+def _repair_pdf_split_rows(rows: list[list[str]], page_text: str) -> list[list[str]]:
+    """Join a displaced numeric cell only when the PDF text confirms one visual row.
+
+    Some PDFs place a value just below its ruled cell. pdfplumber then emits a
+    second, unlabelled row even though text extraction shows both values beside
+    the labelled row. Avoid inferring joins from blank cells alone.
+    """
+    if not rows:
+        return rows
+    text_lines = [re.sub(r"\s+", " ", line).casefold() for line in page_text.splitlines()]
+    repaired = [list(rows[0])]
+    for row in rows[1:]:
+        previous = repaired[-1]
+        continuation = [cell.strip() for cell in row]
+        if (
+            len(continuation) == len(previous)
+            and not continuation[0]
+            and previous[0]
+            and any(_parse_decimal(value) is not None for value in previous[1:] if value)
+        ):
+            additions = [
+                (index, value)
+                for index, value in enumerate(continuation[1:], start=1)
+                if value
+            ]
+            if (
+                additions
+                and all(not previous[index] and _parse_decimal(value) is not None for index, value in additions)
+                and any(
+                    previous[0].casefold() in line
+                    and all(value.casefold() in line for value in previous[1:] if value and _parse_decimal(value) is not None)
+                    and all(value.casefold() in line for _, value in additions)
+                    for line in text_lines
+                )
+            ):
+                for index, value in additions:
+                    previous[index] = value
+                continue
+        repaired.append(continuation)
+    return repaired
+
+
 def _parse_html(raw_bytes: bytes, manifest: SourceManifest) -> tuple[list[FinancialFact], list[PassageRecord]]:
     if b"\x00" in raw_bytes:
         raise MalformedDocumentError("HTML input contains null bytes")
@@ -485,7 +527,7 @@ def _parse_pdf(raw_bytes: bytes, manifest: SourceManifest) -> tuple[list[Financi
                     table_counter += 1
                     facts.extend(
                         _extract_table_facts(
-                            rows=cleaned_rows,
+                            rows=_repair_pdf_split_rows(cleaned_rows, text),
                             page_number=page_num,
                             table_index=table_counter,
                             table_title=None,

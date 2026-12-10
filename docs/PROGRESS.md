@@ -68,7 +68,7 @@ Implemented Shield, Lens, Verifier, and the persisted SQLite Evidence Graph in `
 | --- | --- |
 | `apps/api/.venv/bin/ruff check --config apps/api/pyproject.toml apps/api/src apps/api/tests` | Passed (`All checks passed!`). |
 | `apps/api/.venv/bin/mypy --config-file apps/api/pyproject.toml apps/api/src apps/api/tests` | Passed (`Success: no issues found in 46 source files`). |
-| `apps/api/.venv/bin/pytest -c apps/api/pyproject.toml apps/api/tests -v` | 14 passed, adding coverage for supported 20% growth claim + graph traversal, wrong-year citation rejection, unsupported rumour quarantine, cross-entity rejection, scope/unit mismatch, insufficient profitability evidence, instruction injection quarantine, 5-copy syndication counting as 1 independent origin, genuine negative disclosure acceptance (`-12%` calculation and narrative passage), pre-cutoff BM25 scoping, and mistaken-quarantine/mistaken-acceptance tracking. |
+| `apps/api/.venv/bin/pytest -c apps/api/pyproject.toml apps/api/tests -v` | 14 passed, adding coverage for supported 20% growth claim + graph traversal, wrong-year citation rejection, unsupported rumour quarantine, cross-entity rejection, scope/unit mismatch, insufficient profitability evidence, instruction injection quarantine, 5-copy syndication counting as 1 independent origin, project-authored negative disclosure acceptance (`-12%` calculation and narrative passage), pre-cutoff BM25 scoping, and mistaken-quarantine/mistaken-acceptance tracking. |
 
 ## Phase 5 — December 9, 2026
 
@@ -164,6 +164,20 @@ The final local probe passed: Shield marked the document `eligible`, Lens return
 | `uv build apps/api --out-dir /tmp/sentra-rbi-probe-dist` | Source distribution and wheel built; the wheel contains `sentra_api/evaluation/rbi_probe.py`. |
 
 The RBI probe does not yet support extraction of the publication's structured tables or numerical claim verification. Company filing, permitted market/news feeds, live model evaluation and public deployment remain outstanding.
+
+## Post Phase 10 — Indian corporate disclosure research — December 10, 2026
+
+[INDIAN_DISCLOSURE_RESEARCH.md](INDIAN_DISCLOSURE_RESEARCH.md) records primary-source comparisons of SEBI's filing directory, NSE's integrated-filing/XBRL route and data policy, TCS's FY2026 annual statements and site terms, and Infosys's blocked PDF access and terms. The concrete test was a local, in-memory fetch of TCS's one-page consolidated statement. Its first Atlas parse silently omitted FY2026 revenue because pdfplumber put that number on an unlabelled continuation row. Added a PDF-row repair that requires agreement with a full PDF text line and a synthetic positive/negative regression. A second local probe through `/api/imports/multipart` produced both hand-checked revenue values (₹267,021 crore FY2026 and ₹255,324 crore FY2025), 68 candidate facts and one passage. Shield quarantined the document because the exact split-PDF publication time remains unproven. Raw TCS bytes were not committed or sent to a model provider.
+
+| Verification | Observed result |
+| --- | --- |
+| In-memory `httpx` + `pdfplumber` probe of the [TCS consolidated statement](https://www.ar.tcs.com/files/splits/consolidated-statement-of-profit-and-loss.pdf) | HTTP 200; 186,929 bytes; one page; one table; 50 extracted rows. Before repair, only FY2025 revenue was present in Atlas candidate facts. |
+| Temporary `TestClient` POST `/api/imports/multipart` with two hand-checked expectations | HTTP 201; 68 candidates; 2 matched hand-checked revenue facts; Shield `quarantined` due unknown publication time. Temporary bytes/database deleted. |
+| Backend Ruff and strict mypy | Passed; 74 source files checked by mypy. |
+| `apps/api/.venv/bin/pytest -c apps/api/pyproject.toml apps/api/tests -q` | 38 passed after the test-label correction; one existing Starlette/httpx deprecation warning. |
+| `uv build apps/api --out-dir /tmp/sentra-indian-disclosure-dist` | Source distribution and wheel built successfully. |
+
+The fact-level publication gate and row-level unit typing remain open. Parsed earnings-per-share and share-count cells must not inherit ₹-crore units or become publishable merely because the document has a date. The TCS company page lists the annual report on 15 May 2026, but this probe did not establish that the later split-PDF bytes were identical to that version.
 
 ## Remaining validation
 

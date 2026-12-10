@@ -289,15 +289,15 @@ def test_rumour_quarantine_injection_and_syndication_independence(
     assert syn_bundle["independent_origin_count"] == 1
 
 
-def test_genuine_negative_disclosure_passes_and_mistaken_reviews_recorded(
+def test_project_authored_negative_disclosure_passes_and_mistaken_reviews_recorded(
     client: TestClient,
     fixtures_dir: Path,
 ) -> None:
-    # Genuine negative disclosure: revenue declined 12% after contract termination and penalty
+    # Project-authored negative disclosure: valid adverse evidence must pass Shield.
     neg_manifest = _base_manifest(fixtures_dir)
-    neg_manifest["document_id"] = "genuine-negative-disclosure"
+    neg_manifest["document_id"] = "project-authored-negative-disclosure"
     neg_manifest["source_trust_tier"] = "exchange_disclosure"
-    neg_manifest["is_synthetic"] = False
+    neg_manifest["is_synthetic"] = True
     neg_manifest["hand_checked_expectations"] = []
     neg_html = """<!DOCTYPE html><html><body><section data-page="5">
       <h1>Material Adverse Business Update</h1>
@@ -340,7 +340,7 @@ def test_genuine_negative_disclosure_passes_and_mistaken_reviews_recorded(
     ).json()
     assert pass_neg["decision"]["status"] == "supported"
 
-    # Also verify genuine negative narrative disclosure citing the retrieved passage
+    # Also verify the negative narrative using its retrieved passage.
     neg_bundle = client.post(
         "/api/lens/retrieve",
         json={

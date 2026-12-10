@@ -113,6 +113,8 @@ PYTHONPATH=apps/api/src apps/api/.venv/bin/python -m sentra_api.evaluation.rbi_p
 
 It fetches the [5 August 2026 RBI release](https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=63287) through Atlas, checks Shield acceptance, retrieves the policy-rate passage through Lens, and verifies that replay before Sentra observed the source excludes it. Source bytes stay in a temporary local database and are deleted on exit. This is one genuine macro-source smoke test, separate from the synthetic SentraBench score; it does not establish real-corpus accuracy for corporate filings. [Source permissions and assumptions](docs/DATA_SOURCES.md)
 
+For the next corporate-source engineering decision, see the [Indian disclosure research](docs/INDIAN_DISCLOSURE_RESEARCH.md). A TCS FY2026 statement was probed locally, revealing and resolving a split PDF revenue cell; its exact publication time and downstream data rights remain unresolved, so Shield kept it out of dated research.
+
 ### Sources, providers, and limitations
 
 - **Synthetic test twin**: Project-authored HTML filing (`apps/api/fixtures/synthetic_twin/`) labelled `DEMO DATA` and `is_synthetic=true`.

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from sentra_api.atlas.parsers import _repair_pdf_split_rows
 
 
 def _build_minimal_table_pdf() -> bytes:
@@ -62,6 +63,27 @@ def _build_minimal_table_pdf() -> bytes:
         ).encode("latin-1")
     )
     return bytes(buf)
+
+
+def test_pdf_split_cell_repair_requires_same_text_line() -> None:
+    rows = [
+        ["", "Note", "Year ended March 31, 2026", "Year ended March 31, 2025"],
+        ["Revenue from operations", "12", "", "2,55,324"],
+        ["", "", "2,67,021", ""],
+        ["Profit for the year", "", "49,454", "48,797"],
+        ["", "", "49,454", "48,797"],
+    ]
+    same_line = (
+        "Revenue from operations 12 2,67,021 2,55,324\n"
+        "Profit for the year 49,454 48,797"
+    )
+    repaired = _repair_pdf_split_rows(rows, same_line)
+    assert repaired[1] == ["Revenue from operations", "12", "2,67,021", "2,55,324"]
+    assert repaired[-1] == ["", "", "49,454", "48,797"]
+    assert len(repaired) == 4
+
+    separate_lines = "Revenue from operations 12 2,55,324\n2,67,021"
+    assert _repair_pdf_split_rows(rows, separate_lines) == rows
 
 
 def test_pdf_multipart_import_preserves_page_table_locators(
