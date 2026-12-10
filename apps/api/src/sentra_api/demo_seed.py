@@ -2,9 +2,10 @@
 
 import math
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from sentra_api.api.deps import SentraServices
 from sentra_api.contracts.atlas import PermissionMatrix, SourceManifest
@@ -104,6 +105,8 @@ def seed_demo_workspace(
                 usage_basis="DEMO DATA offline forecast and risk verification",
                 attribution="Sentra synthetic price fixture",
                 is_synthetic=True,
+                published_at=datetime(2026, 5, 21, 16, 0, tzinfo=ZoneInfo("Asia/Kolkata")),
+                observed_at=datetime(2026, 5, 21, 16, 5, tzinfo=ZoneInfo("Asia/Kolkata")),
                 permissions=PermissionMatrix(
                     retrieval="allowed",
                     retention="allowed",

@@ -22,9 +22,21 @@ def test_auto_seed_demo_lifespan_is_idempotent(tmp_path: Path) -> None:
         runs = first_boot.get("/api/research/runs").json()["runs"]
         assert len(runs) == 1
         assert runs[0]["status"] == "published"
-        prices = first_boot.get("/api/prices?company_id=company-a-synthetic").json()
+        prices = first_boot.get(
+            "/api/prices?company_id=company-a-synthetic&as_of=2026-05-21"
+        ).json()
         assert len(prices) == 68
         assert all(p["is_synthetic"] is True for p in prices)
+        fc = first_boot.post(
+            "/api/forecast/evaluate",
+            json={
+                "company_id": "company-a-synthetic",
+                "as_of": "2026-05-21",
+                "cutoff_mode": "replay",
+            },
+        )
+        assert fc.status_code == 200
+        assert fc.json()["status"] == "completed"
 
         cors_preflight = first_boot.options(
             "/api/companies",
